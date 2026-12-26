@@ -41,8 +41,10 @@ Node プロジェクトはルートの npm workspaces と単一のロックフ�
 - **共有メモリ** にボード全体の前提を記録できます。チャットの **コンテキストを追加** では、選択中の描画、図、フレーム、別のチャットを登録できます。変更に追従する参照と、追加時点のスナップショットを選べます。
 - **共有** で閲覧用または描画編集用の招待を作れます。[ボード共有](docs/sharing.md)
 - 署名済み Web UI を適用する場合は [Web 更新](docs/web-releases.md) を参照してください。
+- [Board Server とアダプターの更新](docs/native-releases.md)
 - **全体を表示** で描画・チャート・チャットをまとめて画面に収めます。
 
 - [プロダクト構想](docs/product-concept.md)
 - [実装方針](docs/implementation-plan.md)
+- [検証記録](docs/verification.md)
 - [実装と技術検証の Issue](https://github.com/tomo-x7/mindplane/issues/1)

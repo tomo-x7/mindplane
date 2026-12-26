@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"strings"
 	"testing"
@@ -16,7 +17,7 @@ func TestClaudeStreamJSON(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("MINDPLANE_CLAUDE_TEST", "1")
-	provider := &stdioProvider{config{
+	provider := &stdioProvider{config: config{
 		Type: "claude", Command: executable, Args: []string{"-test.run=^TestClaudeFixture$", "--"},
 		Env: []string{"MINDPLANE_CLAUDE_TEST"},
 	}}
@@ -30,10 +31,19 @@ func TestClaudeStreamJSON(t *testing.T) {
 	if err != nil || response.String() != "Claude response" {
 		t.Fatalf("Claude turn: %q, %v", response.String(), err)
 	}
+	t.Setenv("MINDPLANE_CLAUDE_TEST", "logged-out")
+	err = provider.Run(ctx, "Claude input", nil, func(chunk string) error {
+		t.Fatalf("unexpected output during an authentication failure: %q", chunk)
+		return nil
+	})
+	if !errors.Is(err, ErrAuth) {
+		t.Fatalf("Claude login error: %v", err)
+	}
 }
 
 func TestClaudeFixture(t *testing.T) {
-	if os.Getenv("MINDPLANE_CLAUDE_TEST") != "1" {
+	mode := os.Getenv("MINDPLANE_CLAUDE_TEST")
+	if mode == "" {
 		return
 	}
 	input := bufio.NewScanner(os.Stdin)
@@ -44,6 +54,10 @@ func TestClaudeFixture(t *testing.T) {
 		os.Exit(2)
 	}
 	output := json.NewEncoder(os.Stdout)
+	if mode == "logged-out" {
+		output.Encode(map[string]any{"type": "result", "subtype": "success", "is_error": true, "result": "Not logged in · Please run /login"})
+		os.Exit(0)
+	}
 	output.Encode(map[string]any{"type": "stream_event", "event": map[string]any{
 		"type": "content_block_delta", "delta": map[string]string{"type": "text_delta", "text": "Claude response"},
 	}})

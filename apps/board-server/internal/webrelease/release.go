@@ -4,10 +4,8 @@ import (
 	"archive/zip"
 	"bytes"
 	"crypto/ed25519"
-	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
-	"encoding/pem"
 	"errors"
 	"fmt"
 	"io"
@@ -20,12 +18,14 @@ import (
 	"sync"
 
 	"github.com/tomo-x7/mindplane/apps/board-server/internal/disk"
+	"github.com/tomo-x7/mindplane/apps/board-server/internal/releaseauth"
 )
 
 const (
 	maxPackage  = 40 << 20
 	maxExpanded = 80 << 20
-	webAPI      = 1
+	webAPI      = 2
+	oldestAPI   = 1
 )
 
 var (
@@ -61,21 +61,10 @@ func Open(builtin, root, publicKeyFile string) (*Manager, error) {
 	if publicKeyFile == "" {
 		return manager, nil
 	}
-	data, err := os.ReadFile(publicKeyFile)
+	var err error
+	manager.key, err = releaseauth.Public(publicKeyFile)
 	if err != nil {
 		return nil, err
-	}
-	key, _ := pem.Decode(data)
-	if key == nil {
-		return nil, errors.New("Web UI key must be an Ed25519 public key in PEM format")
-	}
-	public, err := x509.ParsePKIXPublicKey(key.Bytes)
-	if err != nil {
-		return nil, err
-	}
-	var ok bool
-	if manager.key, ok = public.(ed25519.PublicKey); !ok {
-		return nil, errors.New("Web UI key must be Ed25519")
 	}
 	stored, err := os.ReadFile(filepath.Join(root, "active.json"))
 	if errors.Is(err, os.ErrNotExist) {
@@ -258,7 +247,7 @@ func inspect(reader *zip.Reader) (manifest, error) {
 			}
 		}
 	}
-	if !index || !validVersion(release.Version) || release.API != webAPI {
+	if !index || !validVersion(release.Version) || release.API < oldestAPI || release.API > webAPI {
 		return release, errPackage
 	}
 	return release, nil

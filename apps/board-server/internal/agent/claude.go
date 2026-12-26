@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 )
 
 func (provider *stdioProvider) claudeArgs(dir string, tools *MCPConnection) ([]string, error) {
@@ -80,6 +81,9 @@ func (provider *stdioProvider) claude(ctx context.Context, conn *rpc, prompt str
 			}
 		case "result":
 			if item.IsError || item.Subtype != "success" {
+				if item.IsError && strings.HasPrefix(strings.ToLower(strings.TrimSpace(item.Result)), "not logged in") {
+					return ErrAuth
+				}
 				return errors.New("Claude stream returned an unsuccessful turn")
 			}
 			if !streamed {

@@ -2,6 +2,7 @@ package boardserver
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -23,6 +24,7 @@ import (
 	"github.com/tomo-x7/mindplane/apps/board-server/internal/chatrun"
 	"github.com/tomo-x7/mindplane/apps/board-server/internal/guestshare"
 	"github.com/tomo-x7/mindplane/apps/board-server/internal/joinai"
+	"github.com/tomo-x7/mindplane/apps/board-server/internal/nativerelease"
 	"github.com/tomo-x7/mindplane/apps/board-server/internal/ownerauth"
 	"github.com/tomo-x7/mindplane/apps/board-server/internal/peerboard"
 	"github.com/tomo-x7/mindplane/apps/board-server/internal/webrelease"
@@ -47,6 +49,8 @@ func Run(args []string) error {
 	ui := flags.String("ui", "apps/web/dist", "directory containing the built Web UI")
 	uiKey := flags.String("ui-release-key", "", "trusted Ed25519 Web UI signing public key (PEM)")
 	uiRoot := flags.String("ui-releases", "", "directory holding installed Web UI releases")
+	nativeKey := flags.String("native-release-key", "", "trusted Ed25519 native release public key (PEM)")
+	nativeRoot := flags.String("native-releases", "", "directory holding signed Board Server and adapter releases")
 	boardPath := flags.String("board", defaultBoardPath, "board state file")
 	aiConfig := flags.String("ai-config", "", "path to a trusted local AI provider configuration")
 	aiProviders := flags.String("ai-providers", "", "directory of trusted local AI provider JSON configurations")
@@ -84,7 +88,19 @@ func Run(args []string) error {
 		return err
 	}
 
-	registry, provider, err := agent.OpenRegistry(*aiConfig, *aiProviders, filepath.Join(filepath.Dir(*boardPath), "ai-selection.json"))
+	var native *nativerelease.Manager
+	var resolveAdapter func(string) (string, error)
+	if *nativeKey != "" {
+		if *nativeRoot == "" {
+			*nativeRoot = filepath.Join(filepath.Dir(*boardPath), "native-releases")
+		}
+		native, err = nativerelease.Open(*nativeRoot, *nativeKey)
+		if err != nil {
+			return err
+		}
+		resolveAdapter = native.ResolveAdapter
+	}
+	registry, provider, err := agent.OpenRegistry(*aiConfig, *aiProviders, filepath.Join(filepath.Dir(*boardPath), "ai-selection.json"), resolveAdapter)
 	if err != nil {
 		return fmt.Errorf("AI configuration: %w", err)
 	}
@@ -125,6 +141,17 @@ func Run(args []string) error {
 	gate.Register(mux)
 	mux.Handle("/api/board", store)
 	mux.HandleFunc("/api/board/archive", store.Download)
+	mux.HandleFunc("GET /api/board/backup", store.DownloadBackup)
+	mux.HandleFunc("GET /api/diagnostics", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(struct {
+			Storage board.StorageStatus `json:"storage"`
+			AI      chatrun.RunStatus   `json:"ai"`
+			WebRTC  bool                `json:"webrtc"`
+			Relay   bool                `json:"relay"`
+		}{store.StorageStatus(), chats.RunStatus(), *peerEnabled || *signaling != "", *signaling != ""})
+	})
 	chats.Register(mux)
 	joining := joinai.New(chats.Provider, *boardMCP || *boardWrites, *boardWrites)
 	defer joining.Close()
@@ -138,6 +165,9 @@ func Run(args []string) error {
 	defer share.Close()
 	share.RegisterOwner(mux)
 	web.Register(mux)
+	if native != nil {
+		native.Register(mux)
+	}
 	mux.Handle("/", web)
 	routes := http.NewServeMux()
 	routes.Handle("/api/guest/", share.GuestHandler())

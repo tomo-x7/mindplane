@@ -18,7 +18,7 @@ func TestACPTextAndPermission(t *testing.T) {
 	}
 	t.Setenv("MINDPLANE_ACP_TEST", "yes")
 	t.Setenv("MINDPLANE_NOT_FOR_PROVIDER", "private")
-	provider := &stdioProvider{config{
+	provider := &stdioProvider{config: config{
 		Type: "acp", Command: executable, Args: []string{"-test.run=^TestACPFixture$"},
 		Env: []string{"MINDPLANE_ACP_TEST"},
 	}}
@@ -32,6 +32,14 @@ func TestACPTextAndPermission(t *testing.T) {
 	if err != nil || response.String() != "first second" {
 		t.Fatalf("ACP response: %q %v", response.String(), err)
 	}
+	t.Setenv("MINDPLANE_ACP_TEST", "login")
+	err = provider.Run(ctx, "Question", nil, func(text string) error {
+		t.Fatalf("unexpected output before authentication: %q", text)
+		return nil
+	})
+	if !errors.Is(err, ErrAuth) {
+		t.Fatalf("ACP login error: %v", err)
+	}
 }
 
 func TestACPCancellation(t *testing.T) {
@@ -40,7 +48,7 @@ func TestACPCancellation(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("MINDPLANE_ACP_TEST", "cancel")
-	provider := &stdioProvider{config{
+	provider := &stdioProvider{config: config{
 		Type: "acp", Command: executable, Args: []string{"-test.run=^TestACPFixture$"},
 		Env: []string{"MINDPLANE_ACP_TEST"},
 	}}
@@ -87,6 +95,12 @@ func TestACPFixture(t *testing.T) {
 		case "initialize":
 			reply(map[string]int{"protocolVersion": 1})
 		case "session/new":
+			if mode == "login" {
+				output.Encode(map[string]any{"jsonrpc": "2.0", "id": message.ID, "error": map[string]any{
+					"code": -32000, "message": "Authentication required",
+				}})
+				os.Exit(0)
+			}
 			reply(map[string]string{"sessionId": "example"})
 		case "session/prompt":
 			promptID = message.ID

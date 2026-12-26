@@ -25,4 +25,4 @@ go run . -ui-release-key /path/to/web-signing-public.pem
 
 既定のインストール先はボードファイルと同じディレクトリ内の `web-releases/` です。`-ui-releases` で指定を変えられます。UI 更新の版の切り替えはボードの保存データと独立しています。
 
-Board Server のバイナリは対象 OS 向けに `go build` で構築します。プロバイダーのアダプターはホスト側の設定ファイルで選びます。Web UI のアップロードでは Server バイナリやプロバイダーの実行ファイルを置き換えません。
+Board Server と AI アダプターには、個別の署名・更新手順があります。[Board Server とアダプターの更新](native-releases.md)

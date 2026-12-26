@@ -28,9 +28,11 @@ ACP v1 対応のプロバイダーを起動する正式なコマンドを指定�
 
 追加の環境変数を渡す場合は `env` に変数名を書きます。値はホストの環境から読み込みます。Mindplane の ACP クライアントはテキスト応答と中断に対応し、クライアント側のファイルや端末への許可要求は取り消します。プロバイダーのコマンドはホスト上で信頼できるものを指定してください。[ACP v1](https://agentclientprotocol.com/protocol/v1/overview)
 
+ACP と Antigravity では、信頼済みのプロバイダー設定に `"approve": true` を追加すると Web UI で個々の承認リクエストを確認できます。選択はそのリクエストに限られます。ツールの入力全体を表示できない場合、許可を選択できません。
+
 ## Antigravity と Claude Code
 
-Antigravity は公式 CLI の ACP を使用します。ホスト上で `agy acp --login` を実行してから、次の設定で起動します。[Antigravity ACP](https://antigravity.google/docs/cli/acp/)
+Antigravity は公式 CLI の ACP をサンドボックス付きで使用します。ホスト上で `agy acp --login` を実行してから、次の設定で起動します。[Antigravity ACP](https://antigravity.google/docs/ide/extensions/acp/)
 
 ```json
 {"type":"antigravity"}
@@ -42,7 +44,7 @@ Claude は公式の Claude Code CLI と stream-json を使用します。ホス�
 {"type":"claude"}
 ```
 
-Antigravity のプロトコルは ACP の検証用プロセス、Claude は stream-json の検証用プロセスで確認しています。対象アカウントの利用枠と実プロバイダー応答は各 CLI のログイン環境で確認します。
+公式 Antigravity CLI 1.6.4 で ACP v1 と MCP HTTP の能力交換を確認し、セッション作成時に認証が必要と返りました。公式 Claude Code 2.1.358 は stream-json 形式で未ログインを通知しました。認証後の応答、契約プランの利用枠、各 OS での動作は、対応アカウントと対象環境での検証が残っています。
 
 ## MCP ボードツール
 
@@ -60,7 +62,8 @@ ACP の検証用プロセスで応答、許可要求の取り消し、中断、�
 
 `-ai-providers` に指定したホストのディレクトリで、プロバイダーごとの JSON を管理できます。オーナーは **AI 設定** で利用可能な構成を選べます。切り替えは次の送信から適用され、進行中の応答は開始時の構成で続きます。選択はボードとは別の `ai-selection.json` に保存します。
 
+Codex と Claude Code は、JSON の `models` に列挙したモデルから Web で選べます。`model` は構成の既定値です。選択したモデルは次の AI 実行から使われます。プロバイダーのログインには各公式 CLI の手順を使います。
+
 ## 音声
 
 対応ブラウザでは **音声入力** でチャットの入力欄に文字起こしを入れ、送信前に編集できます。音声認識の利用にはブラウザのマイク許可が必要です。応答の **読み上げ** は、保存されたメッセージをブラウザの音声合成で読みます。音声はボードに保存しません。利用できる言語と音声処理の場所はブラウザや OS の音声機能に依存します。
-ACP と Antigravity では、信頼済みのプロバイダー設定に `"approve": true` を追加すると Web UI で個々の承認リクエストを確認できます。選択はそのリクエストに限られます。ツールの入力全体を表示できない場合、許可を選択できません。

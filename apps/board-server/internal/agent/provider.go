@@ -11,11 +11,14 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 )
 
 // ErrAuth indicates the provider requires a refreshed local login.
 var ErrAuth = errors.New("AI provider login required")
+
+var modelName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$`)
 
 const chatInstructions = "You are assisting with a Mindplane board conversation. Answer the user in text, using the supplied board context. Do not run commands, read files, browse, or use tools."
 
@@ -34,17 +37,26 @@ type MCPConnection struct {
 type config struct {
 	Type    string   `json:"type"`
 	Command string   `json:"command"`
+	Release string   `json:"release"`
 	Args    []string `json:"args"`
 	Env     []string `json:"env"`
 	Model   string   `json:"model"`
+	Models  []string `json:"models"`
 	Approve bool     `json:"approve"`
 }
 
-type stdioProvider struct{ config }
+type stdioProvider struct {
+	config
+	resolveRelease func(string) (string, error)
+}
 
 // Load reads the trusted local operator's configuration. The HTTP API accepts
 // chat input only and cannot choose an executable or its environment.
 func Load(path string) (Provider, error) {
+	return load(path, nil)
+}
+
+func load(path string, resolveRelease func(string) (string, error)) (Provider, error) {
 	if path == "" {
 		return nil, nil
 	}
@@ -70,29 +82,32 @@ func Load(path string) (Provider, error) {
 	if err := decoder.Decode(&trailing); err != io.EOF {
 		return nil, errors.New("AI configuration must be one JSON object")
 	}
+	if settings.Release != "" && (settings.Command != "" || resolveRelease == nil) {
+		return nil, errors.New("a managed AI release needs the native release directory and cannot specify command")
+	}
 	switch settings.Type {
 	case "codex":
-		if settings.Command == "" {
+		if settings.Command == "" && settings.Release == "" {
 			settings.Command = "codex"
 		}
 		settings.Args = append([]string{"app-server", "--listen", "stdio://"}, settings.Args...)
 	case "claude":
-		if settings.Command == "" {
+		if settings.Command == "" && settings.Release == "" {
 			settings.Command = "claude"
 		}
 	case "antigravity":
-		if settings.Command == "" {
+		if settings.Command == "" && settings.Release == "" {
 			settings.Command = "agy"
 		}
-		settings.Args = append([]string{"acp"}, settings.Args...)
-		if settings.Model != "" {
+		settings.Args = append([]string{"acp", "--sandbox"}, settings.Args...)
+		if settings.Model != "" || len(settings.Models) != 0 {
 			return nil, errors.New("configure the Antigravity model in its CLI")
 		}
 	case "acp":
-		if settings.Command == "" {
-			return nil, errors.New("ACP configuration requires a command")
+		if settings.Command == "" && settings.Release == "" {
+			return nil, errors.New("ACP configuration requires a command or managed release")
 		}
-		if settings.Model != "" {
+		if settings.Model != "" || len(settings.Models) != 0 {
 			return nil, errors.New("use ACP command arguments to configure its model")
 		}
 	default:
@@ -101,11 +116,28 @@ func Load(path string) (Provider, error) {
 	if settings.Approve && settings.Type != "acp" && settings.Type != "antigravity" {
 		return nil, errors.New("interactive approval is supported by ACP providers")
 	}
+	if settings.Model != "" && !modelName.MatchString(settings.Model) {
+		return nil, errors.New("invalid default model ID")
+	}
+	if len(settings.Models) > 32 {
+		return nil, errors.New("too many explicitly selectable models")
+	}
+	for _, id := range settings.Models {
+		if !modelName.MatchString(id) {
+			return nil, errors.New("invalid selectable model ID")
+		}
+	}
 	envName := regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 	for _, name := range settings.Env {
 		if !envName.MatchString(name) {
 			return nil, errors.New("AI env entries must be environment variable names")
 		}
+	}
+	if settings.Release != "" {
+		if _, err := resolveRelease(settings.Release); err != nil {
+			return nil, fmt.Errorf("locate managed AI release: %w", err)
+		}
+		return &stdioProvider{config: settings, resolveRelease: resolveRelease}, nil
 	}
 	path, err = exec.LookPath(settings.Command)
 	if err != nil {
@@ -115,7 +147,20 @@ func Load(path string) (Provider, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &stdioProvider{settings}, nil
+	return &stdioProvider{config: settings}, nil
+}
+
+func selectModel(provider Provider, model string) (Provider, error) {
+	if model == "" {
+		return provider, nil
+	}
+	configured, ok := provider.(*stdioProvider)
+	if !ok || !slices.Contains(configured.Models, model) {
+		return nil, errors.New("model is not configured for this provider")
+	}
+	selected := *configured
+	selected.Model = model
+	return &selected, nil
 }
 
 func (provider *stdioProvider) Name() string {
@@ -147,7 +192,14 @@ func (provider *stdioProvider) Run(ctx context.Context, prompt string, tools *MC
 			return err
 		}
 	}
-	conn, err := openRPC(provider.Command, args, dir, providerEnv(provider.Type, provider.Env))
+	command := provider.Command
+	if provider.Release != "" {
+		command, err = provider.resolveRelease(provider.Release)
+		if err != nil {
+			return fmt.Errorf("locate managed AI release: %w", err)
+		}
+	}
+	conn, err := openRPC(command, args, dir, providerEnv(provider.Type, provider.Env))
 	if err != nil {
 		return err
 	}

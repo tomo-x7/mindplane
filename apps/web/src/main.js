@@ -10,8 +10,9 @@ import { setupFrames } from './board/frames.js'
 import { applyToolEdit, mergeToolEdit } from './board/sync.js'
 import { captureViewport } from './board/capture.js'
 import { authenticateOwner } from './owner/devices.js'
+import { setupDiagnostics } from './owner/diagnostics.js'
 import { setupProviders } from './owner/providers.js'
-import { setupReleases } from './owner/releases.js'
+import { setupNativeReleases, setupReleases } from './owner/releases.js'
 import { guestSession, setupGuestChats, showGuestMode } from './share/guest.js'
 import { setupSharing } from './share/owner.js'
 import { nativeGuestSession, setupJoinAI, watchNativeGuest } from './share/join-ai.js'
@@ -260,7 +261,9 @@ async function openBoard(guest) {
     setupSharing((incoming) => receiveRevision(incoming, 'guest'))
     setupJoinAI(flush)
     setupProviders(flush)
+    setupDiagnostics()
     setupReleases(flush)
+    setupNativeReleases(flush)
   }
 
   function receiveRevision(incoming, kind) {

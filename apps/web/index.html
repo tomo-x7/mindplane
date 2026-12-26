@@ -21,8 +21,10 @@
         <button id="join-ai" type="button" hidden>自分の AI で参加</button>
         <button id="leave-guest" type="button" hidden>退出</button>
         <button id="manage-web-release" type="button" hidden>Web 更新</button>
+        <button id="manage-native-release" type="button" hidden>本体・アダプター更新</button>
         <button id="manage-providers" type="button" hidden>AI 設定</button>
         <button id="owner-devices" type="button" hidden>端末管理</button>
+        <button id="owner-diagnostics" type="button" hidden>運用状況</button>
         <button id="undo-ai-edit" type="button" hidden>AI 編集を元に戻す</button>
         <button id="zoom-to-content" type="button">全体を表示</button>
         <a id="download-board" href="/api/board/archive" download>保存版をダウンロード</a>
@@ -165,6 +167,8 @@
         </header>
         <label for="provider-choice">使用するプロバイダー</label>
         <select id="provider-choice"></select>
+        <label id="provider-model-label" for="provider-model" hidden>使用するモデル</label>
+        <select id="provider-model" hidden></select>
         <p role="alert" class="chat-error" hidden></p>
         <button type="submit" class="primary-button">適用</button>
       </form>
@@ -186,6 +190,35 @@
           <button type="submit" class="primary-button">検証して更新</button>
         </div>
       </form>
+    </dialog>
+    <dialog id="native-release-dialog" aria-labelledby="native-release-title">
+      <form>
+        <header class="dialog-header">
+          <h2 id="native-release-title">本体・アダプターの更新</h2>
+          <button type="button" data-close>閉じる</button>
+        </header>
+        <ul class="device-list" aria-label="インストール済みの版"></ul>
+        <label for="native-archive">署名済みの本体・アダプター ZIP</label>
+        <input id="native-archive" name="archive" type="file" accept=".zip" required>
+        <label for="native-signature">署名ファイル</label>
+        <input id="native-signature" name="signature" type="file" accept=".sig,text/plain" required>
+        <p>本体は次にランチャーで起動したとき、アダプターは次の AI 実行から切り替わります。</p>
+        <p role="status" hidden></p>
+        <p role="alert" class="chat-error" hidden></p>
+        <button type="submit" class="primary-button">検証して登録</button>
+      </form>
+    </dialog>
+    <dialog id="diagnostics-dialog" aria-labelledby="diagnostics-title">
+      <header class="dialog-header">
+        <h2 id="diagnostics-title">運用状況</h2>
+        <button type="button" data-close>閉じる</button>
+      </header>
+      <p id="diagnostics-board"></p>
+      <p id="diagnostics-network"></p>
+      <a id="download-recovery" href="/api/board/backup" download hidden>直前の保存版をダウンロード</a>
+      <h3>AI 実行履歴</h3>
+      <ol class="device-list" id="diagnostics-ai"></ol>
+      <p role="alert" class="chat-error" hidden></p>
     </dialog>
     <script type="module" src="/src/main.js"></script>
   </body>

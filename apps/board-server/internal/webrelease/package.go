@@ -3,37 +3,22 @@ package webrelease
 import (
 	"archive/zip"
 	"bytes"
-	"crypto/ed25519"
-	"crypto/x509"
-	"encoding/base64"
 	"encoding/json"
-	"encoding/pem"
-	"errors"
 	"io"
 	"io/fs"
 	"os"
+
+	"github.com/tomo-x7/mindplane/apps/board-server/internal/releaseauth"
 )
 
 // BuildPackage archives a built UI and signs the exact ZIP bytes.
 func BuildPackage(dist, version, keyPath string) ([]byte, string, error) {
 	if !validVersion(version) {
-		return nil, "", errors.New("invalid version")
+		return nil, "", errPackage
 	}
-	key, err := os.ReadFile(keyPath)
+	private, err := releaseauth.Private(keyPath)
 	if err != nil {
 		return nil, "", err
-	}
-	block, _ := pem.Decode(key)
-	if block == nil {
-		return nil, "", errors.New("expected Ed25519 PKCS#8 private key in PEM format")
-	}
-	parsed, err := x509.ParsePKCS8PrivateKey(block.Bytes)
-	if err != nil {
-		return nil, "", err
-	}
-	private, ok := parsed.(ed25519.PrivateKey)
-	if !ok {
-		return nil, "", errors.New("expected Ed25519 private key")
 	}
 	var output bytes.Buffer
 	archive := zip.NewWriter(&output)
@@ -92,6 +77,5 @@ func BuildPackage(dist, version, keyPath string) ([]byte, string, error) {
 	if _, err := inspect(reader); err != nil {
 		return nil, "", err
 	}
-	signature := ed25519.Sign(private, output.Bytes())
-	return output.Bytes(), base64.StdEncoding.EncodeToString(signature), nil
+	return output.Bytes(), releaseauth.Sign(private, output.Bytes()), nil
 }

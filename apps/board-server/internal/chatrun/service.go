@@ -69,6 +69,7 @@ type Service struct {
 	failed   map[string]turnState
 	watchers map[chan string]struct{}
 	sequence uint64
+	recent   []RunEvent
 	done     chan struct{}
 	tasks    sync.WaitGroup
 }
@@ -157,6 +158,7 @@ func (service *Service) submit(chatID, turnID, text string) (chatState, error) {
 		ctx, cancel := context.WithTimeout(context.Background(), maxRun)
 		entry := &liveTurn{id: turnID, cancel: cancel}
 		service.running[chatID] = entry
+		service.recordLocked(provider.Name(), "started", "")
 		service.tasks.Go(func() { service.run(ctx, chatID, entry, prompt, provider) })
 	}
 	service.publishLocked(chatID)
@@ -173,6 +175,7 @@ func (service *Service) run(ctx context.Context, chatID string, entry *liveTurn,
 			log.Printf("AI board tools: %v", err)
 			service.board.FinishTurn(chatID, entry.id, board.TurnFailed, "")
 			delete(service.running, chatID)
+			service.recordLocked(provider.Name(), board.TurnFailed, "board_tools")
 			service.publishLocked(chatID)
 			service.mu.Unlock()
 			return
@@ -231,6 +234,11 @@ func (service *Service) run(ctx context.Context, chatID string, entry *liveTurn,
 		}
 	}
 	delete(service.running, chatID)
+	if failure, ok := service.failed[chatID]; ok {
+		service.recordLocked(provider.Name(), board.TurnFailed, failure.Problem)
+	} else {
+		service.recordLocked(provider.Name(), status, "")
+	}
 	service.publishLocked(chatID)
 }
 

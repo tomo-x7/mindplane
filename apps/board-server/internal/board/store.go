@@ -119,6 +119,37 @@ func (board *Store) Download(w http.ResponseWriter, r *http.Request) {
 	board.mu.Lock()
 	state := board.state
 	board.mu.Unlock()
+	download(w, state, "board.mindplane")
+}
+
+type StorageStatus struct {
+	Revision  uint64 `json:"revision"`
+	HasBackup bool   `json:"hasBackup"`
+}
+
+func (board *Store) StorageStatus() StorageStatus {
+	board.mu.Lock()
+	defer board.mu.Unlock()
+	info, err := os.Stat(board.path + ".bak")
+	return StorageStatus{Revision: *board.state.Revision, HasBackup: err == nil && info.Mode().IsRegular()}
+}
+
+func (board *Store) DownloadBackup(w http.ResponseWriter, r *http.Request) {
+	board.mu.Lock()
+	backup, err := readBoard(board.path + ".bak")
+	board.mu.Unlock()
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			http.Error(w, "no recovery copy", http.StatusNotFound)
+		} else {
+			http.Error(w, "recovery copy could not be read", http.StatusUnprocessableEntity)
+		}
+		return
+	}
+	download(w, backup, "board-recovery.mindplane")
+}
+
+func download(w http.ResponseWriter, state boardState, filename string) {
 	archive, err := encodeArchive(state)
 	if err != nil {
 		log.Printf("export board: %v", err)
@@ -127,7 +158,7 @@ func (board *Store) Download(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Type", "application/zip")
-	w.Header().Set("Content-Disposition", `attachment; filename="board.mindplane"`)
+	w.Header().Set("Content-Disposition", `attachment; filename="`+filename+`"`)
 	w.Write(archive)
 }
 

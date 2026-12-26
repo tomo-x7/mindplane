@@ -153,6 +153,9 @@ func (conn *rpc) call(ctx context.Context, method string, params any, result any
 					Code int `json:"code"`
 				}
 				json.Unmarshal(msg.Error, &rpcError)
+				if conn.version && rpcError.Code == -32000 {
+					return ErrAuth
+				}
 				return fmt.Errorf("%s rejected by provider (JSON-RPC %d)", method, rpcError.Code)
 			}
 			return json.Unmarshal(msg.Result, result)

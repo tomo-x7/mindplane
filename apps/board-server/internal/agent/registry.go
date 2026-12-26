@@ -15,25 +15,34 @@ import (
 )
 
 type providerChoice struct {
-	ID        string `json:"id"`
-	Name      string `json:"name"`
-	Available bool   `json:"available"`
+	ID           string   `json:"id"`
+	Name         string   `json:"name"`
+	Available    bool     `json:"available"`
+	DefaultModel string   `json:"defaultModel,omitempty"`
+	Models       []string `json:"models,omitempty"`
 }
 
 type Registry struct {
-	mu      sync.Mutex
-	first   string
-	dir     string
-	current string
-	state   string
+	mu             sync.Mutex
+	first          string
+	dir            string
+	current        string
+	model          string
+	state          string
+	resolveRelease func(string) (string, error)
+}
+
+type providerSelection struct {
+	ID    string `json:"id"`
+	Model string `json:"model,omitempty"`
 }
 
 var providerID = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,64}$`)
 
 // OpenRegistry uses configurations provisioned on the host filesystem. The
 // Owner UI can select a name from this list, never specify a command or path.
-func OpenRegistry(first, dir, state string) (*Registry, Provider, error) {
-	registry := &Registry{first: first, dir: dir, state: state}
+func OpenRegistry(first, dir, state string, resolveRelease func(string) (string, error)) (*Registry, Provider, error) {
+	registry := &Registry{first: first, dir: dir, state: state, resolveRelease: resolveRelease}
 	if dir != "" {
 		if info, err := os.Stat(dir); err != nil || !info.IsDir() {
 			return nil, nil, errors.New("AI providers path must be a directory")
@@ -44,13 +53,11 @@ func OpenRegistry(first, dir, state string) (*Registry, Provider, error) {
 	}
 	record, err := os.ReadFile(state)
 	if err == nil {
-		var selected struct {
-			ID string `json:"id"`
-		}
+		var selected providerSelection
 		if json.Unmarshal(record, &selected) != nil || (selected.ID != "" && !providerID.MatchString(selected.ID)) {
 			return nil, nil, errors.New("invalid persisted AI selection")
 		}
-		registry.current = selected.ID
+		registry.current, registry.model = selected.ID, selected.Model
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return nil, nil, err
 	}
@@ -58,9 +65,14 @@ func OpenRegistry(first, dir, state string) (*Registry, Provider, error) {
 	if path == "" {
 		return registry, nil, nil
 	}
-	provider, err := Load(path)
+	provider, err := load(path, registry.resolveRelease)
 	if path == first && err != nil {
 		return nil, nil, err
+	}
+	if selected, err := selectModel(provider, registry.model); err == nil {
+		provider = selected
+	} else {
+		registry.model = ""
 	}
 	return registry, provider, nil
 }
@@ -86,39 +98,45 @@ func (registry *Registry) entries() map[string]string {
 func (registry *Registry) choices() []providerChoice {
 	result := []providerChoice{{ID: "", Name: "ローカル記録", Available: true}}
 	for id, path := range registry.entries() {
-		provider, err := Load(path)
+		provider, err := load(path, registry.resolveRelease)
 		name := id
 		if err == nil && id == "default" {
 			name = provider.Name()
 		}
-		result = append(result, providerChoice{ID: id, Name: name, Available: err == nil})
+		entry := providerChoice{ID: id, Name: name, Available: err == nil}
+		if configured, ok := provider.(*stdioProvider); ok {
+			entry.DefaultModel, entry.Models = configured.Model, configured.Models
+		}
+		result = append(result, entry)
 	}
 	slices.SortFunc(result, func(left, right providerChoice) int { return strings.Compare(left.ID, right.ID) })
 	return result
 }
 
-func (registry *Registry) selectProvider(id string, configure func(Provider)) error {
+func (registry *Registry) selectProvider(selection providerSelection, configure func(Provider)) error {
 	registry.mu.Lock()
 	defer registry.mu.Unlock()
 	var provider Provider
-	if id != "" {
-		path := registry.entries()[id]
+	if selection.ID != "" {
+		path := registry.entries()[selection.ID]
 		if path == "" {
 			return errors.New("unknown local provider")
 		}
 		var err error
-		provider, err = Load(path)
+		provider, err = load(path, registry.resolveRelease)
 		if err != nil {
 			return errors.New("local provider is unavailable")
 		}
 	}
-	data, _ := json.Marshal(struct {
-		ID string `json:"id"`
-	}{id})
+	provider, err := selectModel(provider, selection.Model)
+	if err != nil {
+		return err
+	}
+	data, _ := json.Marshal(selection)
 	if err := disk.WriteAtomic(registry.state, data); err != nil {
 		return err
 	}
-	registry.current = id
+	registry.current, registry.model = selection.ID, selection.Model
 	configure(provider)
 	return nil
 }
@@ -126,30 +144,29 @@ func (registry *Registry) selectProvider(id string, configure func(Provider)) er
 func (registry *Registry) Register(mux *http.ServeMux, configure func(Provider)) {
 	mux.HandleFunc("GET /api/ai/providers", func(w http.ResponseWriter, r *http.Request) {
 		registry.mu.Lock()
-		id := registry.current
+		id, model := registry.current, registry.model
 		registry.mu.Unlock()
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("Cache-Control", "no-store")
 		json.NewEncoder(w).Encode(struct {
 			Active  string           `json:"active"`
+			Model   string           `json:"model,omitempty"`
 			Choices []providerChoice `json:"choices"`
-		}{id, registry.choices()})
+		}{id, model, registry.choices()})
 	})
 	mux.HandleFunc("POST /api/ai/selection", func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Content-Type") != "application/json" {
 			http.Error(w, "expected application/json", http.StatusUnsupportedMediaType)
 			return
 		}
-		var selection struct {
-			ID string `json:"id"`
-		}
+		var selection providerSelection
 		decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 2048))
 		decoder.DisallowUnknownFields()
 		if err := decoder.Decode(&selection); err != nil || (selection.ID != "" && !providerID.MatchString(selection.ID)) {
 			http.Error(w, "invalid provider selection", http.StatusBadRequest)
 			return
 		}
-		if err := registry.selectProvider(selection.ID, configure); err != nil {
+		if err := registry.selectProvider(selection, configure); err != nil {
 			http.Error(w, "could not select provider", http.StatusBadRequest)
 			return
 		}
