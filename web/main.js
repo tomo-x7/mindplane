@@ -4,6 +4,8 @@ import './style.css'
 import { canvasCards } from './canvas-cards.js'
 import { setupCharts } from './charts.js'
 import { setupChats } from './chats.js'
+import { setupContext } from './context.js'
+import { setupFrames } from './frames.js'
 
 const status = document.querySelector('#status')
 const retry = document.querySelector('#retry')
@@ -61,6 +63,7 @@ async function openBoard() {
           objects: initial.objects,
           views: initial.views,
           chats: initial.chats,
+          memory: initial.memory,
         }),
       })
       if (response.status === 409) {
@@ -91,16 +94,19 @@ async function openBoard() {
   }
 
   function changed() {
+    context.scheduleRefresh()
     changes++
     if (conflict) return
     if (!saving) showStatus('未保存の変更', 'pending')
     scheduleSave()
   }
 
+  const context = setupContext(initial, store, editor, changed)
   store.listen(changed, { source: 'user' })
   const cards = canvasCards(editor, document.querySelector('#cards'))
   setupCharts(initial.objects, cards, changed)
-  setupChats(initial.chats, initial.views, cards, changed)
+  setupFrames(initial.objects, cards, changed)
+  setupChats(initial.chats, initial.views, cards, context, changed)
   cards.fit()
   document.querySelector('#zoom-to-content').addEventListener('click', cards.fit)
   document.querySelector('.actions').hidden = false

@@ -49,7 +49,7 @@ function composer(onSubmit) {
   return form
 }
 
-export function setupChats(chats, views, cards, changed) {
+export function setupChats(chats, views, cards, context, changed) {
   const sidebar = document.querySelector('#chat-panel')
   const toggle = document.querySelector('#toggle-chats')
   const list = document.querySelector('#chat-list')
@@ -85,9 +85,17 @@ export function setupChats(chats, views, cards, changed) {
     }
   }
 
-  function addChat(title, messages = []) {
+  function addChat(title, source) {
     const id = `chat:${crypto.randomUUID()}`
-    chats[id] = { id, title, messages }
+    const chat = { id, title, messages: [] }
+    if (source) {
+      chat.sourceChatId = source.id
+      chat.messages = structuredClone(source.messages)
+      chat.references = structuredClone(source.references ?? []).map((ref) => ({
+        ...ref, id: `context:${crypto.randomUUID()}`,
+      }))
+    }
+    chats[id] = chat
     changed()
     open(id)
   }
@@ -102,11 +110,11 @@ export function setupChats(chats, views, cards, changed) {
     const provider = document.createElement('p')
     provider.className = 'provider-status'
     provider.textContent = 'AI 未接続'
-    const fork = button('フォーク', () => addChat(`${chat.title.slice(0, 110)} のフォーク`, structuredClone(chat.messages)))
+    const fork = button('フォーク', () => addChat(`${chat.title.slice(0, 110)} のフォーク`, chat))
     const controls = document.createElement('div')
     controls.className = 'chat-controls'
     controls.append(provider, fork)
-    current.replaceChildren(heading, controls, transcript(chat.messages), composer((text) => record(chat, text)))
+    current.replaceChildren(heading, controls, context.panel(chat), transcript(chat.messages), composer((text) => record(chat, text)))
   }
 
   function refreshTranscript(container, messages) {

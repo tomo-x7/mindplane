@@ -24,6 +24,7 @@ type boardState struct {
 	Objects  map[string]boardObject `json:"objects"`
 	Views    map[string]chatView    `json:"views"`
 	Chats    map[string]boardChat   `json:"chats"`
+	Memory   string                 `json:"memory,omitempty"`
 }
 
 type drawingSnapshot struct {
@@ -52,7 +53,9 @@ type boardObject struct {
 	Type  string `json:"type"`
 	Title string `json:"title"`
 	position
-	Source string `json:"source,omitempty"`
+	Source string  `json:"source,omitempty"`
+	Width  float64 `json:"width,omitempty"`
+	Height float64 `json:"height,omitempty"`
 }
 
 type chatView struct {
@@ -63,9 +66,24 @@ type chatView struct {
 }
 
 type boardChat struct {
-	ID       string        `json:"id"`
-	Title    string        `json:"title"`
-	Messages []chatMessage `json:"messages"`
+	ID         string             `json:"id"`
+	Title      string             `json:"title"`
+	Messages   []chatMessage      `json:"messages"`
+	SourceChat string             `json:"sourceChatId,omitempty"`
+	References []contextReference `json:"references,omitempty"`
+}
+
+type contextReference struct {
+	ID       string           `json:"id"`
+	Kind     string           `json:"kind"`
+	TargetID string           `json:"targetId"`
+	Mode     string           `json:"mode"`
+	Snapshot *contextSnapshot `json:"snapshot,omitempty"`
+}
+
+type contextSnapshot struct {
+	Title string          `json:"title"`
+	Value json.RawMessage `json:"value"`
 }
 
 type chatMessage struct {
@@ -106,7 +124,7 @@ func (state boardState) validate() error {
 	if state.Version != boardVersion {
 		return errBoardVersion
 	}
-	if state.Revision == nil || *state.Revision > maxRevision ||
+	if state.Revision == nil || *state.Revision > maxRevision || len(state.Memory) > 128<<10 ||
 		state.Drawing.Document.Store == nil || state.Objects == nil || state.Views == nil || state.Chats == nil {
 		return errors.New("missing or invalid board fields")
 	}
@@ -161,12 +179,12 @@ func (state boardState) validate() error {
 		}
 		switch object.Type {
 		case "mermaid":
-			if strings.TrimSpace(object.Source) == "" || len(object.Source) > 32<<10 {
+			if strings.TrimSpace(object.Source) == "" || len(object.Source) > 32<<10 || object.Width != 0 || object.Height != 0 {
 				return errors.New("invalid Mermaid source")
 			}
 		case "frame":
-			if object.Source != "" {
-				return errors.New("frame has unexpected source")
+			if object.Source != "" || object.Width < 120 || object.Width > 4000 || object.Height < 80 || object.Height > 4000 {
+				return errors.New("invalid frame dimensions or source")
 			}
 		default:
 			return errors.New("unsupported board object")
@@ -176,10 +194,32 @@ func (state boardState) validate() error {
 		if !reserve(id, chat.ID) || !validTitle(chat.Title) || chat.Messages == nil {
 			return errors.New("invalid chat")
 		}
-		for _, message := range chat.Messages {
-			if (message.Role != "user" && message.Role != "assistant") || strings.TrimSpace(message.Text) == "" || len(message.Text) > 128<<10 {
-				return errors.New("invalid chat message")
+		if chat.SourceChat != "" {
+			if _, found := state.Chats[chat.SourceChat]; !found || chat.SourceChat == id {
+				return errors.New("invalid chat fork source")
 			}
+		}
+		for _, ref := range chat.References {
+			if !reserve(ref.ID, ref.ID) || ref.TargetID == "" || len(ref.TargetID) > 128 ||
+				(ref.Kind != "drawing" && ref.Kind != "object" && ref.Kind != "chat") ||
+				(ref.Kind == "chat" && ref.TargetID == id) {
+				return errors.New("invalid chat context reference")
+			}
+			switch ref.Mode {
+			case "live":
+				if ref.Snapshot != nil {
+					return errors.New("live reference contains a snapshot")
+				}
+			case "snapshot":
+				if !ref.validSnapshot() {
+					return errors.New("invalid context snapshot")
+				}
+			default:
+				return errors.New("unsupported context reference mode")
+			}
+		}
+		if !validMessages(chat.Messages) {
+			return errors.New("invalid chat messages")
 		}
 	}
 	for id, view := range state.Views {
@@ -203,4 +243,46 @@ func validTitle(value string) bool {
 
 func (p position) valid() bool {
 	return math.Abs(p.X) <= 1e7 && math.Abs(p.Y) <= 1e7
+}
+
+func (ref contextReference) validSnapshot() bool {
+	snapshot := ref.Snapshot
+	if snapshot == nil || !validTitle(snapshot.Title) {
+		return false
+	}
+	encoded, err := json.Marshal(snapshot.Value)
+	if err != nil || len(encoded) > 256<<10 {
+		return false
+	}
+	switch ref.Kind {
+	case "object":
+		var object boardObject
+		return json.Unmarshal(snapshot.Value, &object) == nil && object.ID == ref.TargetID &&
+			(object.Type == "mermaid" || object.Type == "frame")
+	case "drawing":
+		var value struct {
+			Shape drawingRecord `json:"shape"`
+		}
+		return json.Unmarshal(snapshot.Value, &value) == nil &&
+			value.Shape.ID == ref.TargetID && value.Shape.TypeName == "shape"
+	case "chat":
+		var value struct {
+			Messages []chatMessage `json:"messages"`
+		}
+		return json.Unmarshal(snapshot.Value, &value) == nil && validMessages(value.Messages)
+	}
+	return false
+}
+
+func validMessages(messages []chatMessage) bool {
+	if messages == nil {
+		return false
+	}
+	for _, message := range messages {
+		if (message.Role != "user" && message.Role != "assistant") ||
+			strings.TrimSpace(message.Text) == "" || len(message.Text) > 128<<10 {
+			return false
+		}
+	}
+	return true
 }

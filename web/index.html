@@ -14,7 +14,9 @@
       </div>
       <div class="actions" hidden>
         <button id="add-chart" type="button">Mermaid</button>
+        <button id="add-frame" type="button">フレーム</button>
         <button id="toggle-chats" type="button" aria-controls="chat-panel" aria-expanded="false">チャット</button>
+        <button id="edit-memory" type="button">共有メモリ</button>
         <button id="zoom-to-content" type="button">全体を表示</button>
         <a id="download-board" href="/api/board/archive" download>保存版をダウンロード</a>
       </div>
@@ -52,6 +54,34 @@
         <textarea id="chart-source" name="source" rows="9" maxlength="10000" spellcheck="false" required></textarea>
         <p id="chart-error" role="alert" hidden></p>
         <button class="primary-button" type="submit">ボードに保存</button>
+      </form>
+    </dialog>
+    <dialog id="memory-dialog" aria-labelledby="memory-dialog-title">
+      <form id="memory-form">
+        <header class="dialog-header">
+          <h2 id="memory-dialog-title">共有メモリ</h2>
+          <button type="button" data-close>閉じる</button>
+        </header>
+        <label for="memory-content">ボード全体で共有する前提・決定事項</label>
+        <textarea id="memory-content" rows="9" maxlength="16000"></textarea>
+        <button class="primary-button" type="submit">保存</button>
+      </form>
+    </dialog>
+    <dialog id="context-dialog" aria-labelledby="context-dialog-title">
+      <form id="context-form">
+        <header class="dialog-header">
+          <h2 id="context-dialog-title">コンテキストを追加</h2>
+          <button type="button" data-close>閉じる</button>
+        </header>
+        <label for="context-target">参照先</label>
+        <select id="context-target" required></select>
+        <label for="context-mode">参照方式</label>
+        <select id="context-mode">
+          <option value="live">変更に追従</option>
+          <option value="snapshot">選択時点のスナップショット</option>
+        </select>
+        <p id="context-error" role="alert" hidden></p>
+        <button class="primary-button" type="submit">追加</button>
       </form>
     </dialog>
     <script type="module" src="/main.js"></script>

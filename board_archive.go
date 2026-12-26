@@ -48,6 +48,7 @@ func encodeArchive(state boardState) ([]byte, error) {
 		{"views.json", state.Views},
 		{"chats.json", state.Chats},
 		{"assets.json", assets},
+		{"memory.json", state.Memory},
 	} {
 		file, err := archive.Create(entry.name)
 		if err != nil {
@@ -70,7 +71,7 @@ func decodeArchive(data []byte) (boardState, error) {
 	var assets map[string]json.RawMessage
 	entries := map[string]any{
 		"manifest.json": &manifest, "objects.json": &objects, "views.json": &state.Views,
-		"chats.json": &state.Chats, "assets.json": &assets,
+		"chats.json": &state.Chats, "assets.json": &assets, "memory.json": &state.Memory,
 	}
 	archive, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
 	if err != nil {
@@ -100,6 +101,8 @@ func decodeArchive(data []byte) (boardState, error) {
 		}
 		delete(entries, file.Name)
 	}
+	// Portable boards written before shared memory had no memory entry.
+	delete(entries, "memory.json")
 	if len(entries) != 0 || manifest.Format != "mindplane" || objects.Shapes == nil || assets == nil {
 		return state, errors.New("incomplete board archive")
 	}
