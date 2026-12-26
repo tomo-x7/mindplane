@@ -40,7 +40,7 @@ AI 設定は以下のようにスロットを参照します。アダプター�
 
 ## 配布担当者向け
 
-`vX.Y.Z` タグを push すると、GitHub Actions が六つの OS・CPU 向けの本体とランチャー、静的ホスティング向けの Web UI を一つの Release にまとめます。公開済みの版を修正する場合は新しいバージョンのタグを作ります。有効にすると、同じ workflow が公開後にゲスト UI とシグナリングを Cloudflare Worker へ配信します。[Cloudflare の配信設定](../services/signaling/README.md)
+`vX.Y.Z` タグを push すると、GitHub Actions が六つの OS・CPU 向けの本体とランチャー、静的ホスティング向けの Web UI を一つの Release にまとめます。公開後は同じ workflow がゲスト UI とシグナリングを Cloudflare Worker へ自動で配信します。公開済みの版を修正する場合は新しいバージョンのタグを作ります。[Cloudflare の配信設定](../services/signaling/README.md)
 
 独自の配布元でアダプターを追加する場合は、Release タグと同じバージョンで対応するアセットを用意します。アセット名は `mindplane-<slot>-<os>-<arch>.zip` です。
 

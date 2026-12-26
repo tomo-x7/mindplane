@@ -86,7 +86,6 @@ jobs:
 
   deploy-cloudflare:
     needs: publish
-    if: vars.CLOUDFLARE_DEPLOY_ENABLED == 'true'
     runs-on: ubuntu-latest
     environment: cloudflare-production
     concurrency:

@@ -4,9 +4,9 @@ Cloudflare Worker が静的なゲスト Web UI を配信し、SQLite-backed Dura
 
 ## GitHub Release から配信する
 
-`vX.Y.Z` タグを push すると、GitHub Actions が本体と Web UI をビルドして Release に添付します。Cloudflare 配信を有効にした場合は、公開された同じ Release の `mindplane-web.zip` を SHA-256 で照合し、同じタグのシグナリング Worker と一緒にデプロイします。Actions は Cloudflare が返した `workers.dev` の URL で、配信された UI とシグナリング経路を確認します。
+`vX.Y.Z` タグを push すると、GitHub Actions が本体と Web UI をビルドして Release に添付します。公開後は、同じ Release の `mindplane-web.zip` を SHA-256 で照合し、同じタグのシグナリング Worker と一緒に自動でデプロイします。Actions は Cloudflare が返した `workers.dev` の URL で、配信された UI とシグナリング経路を確認します。
 
-GitHub のリポジトリ変数 `CLOUDFLARE_DEPLOY_ENABLED` を `true` に設定します。GitHub Environment の `cloudflare-production` に以下を設定してください。
+最初のタグを push する前に、GitHub Environment の `cloudflare-production` に以下を設定してください。
 
 | 種類 | 名前 | 設定値 |
 | --- | --- | --- |
