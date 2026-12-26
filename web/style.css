@@ -1,0 +1,104 @@
+:root {
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  color: #242721;
+  background: #f3f2ed;
+  font-synthesis: none;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  height: 100vh;
+  height: 100dvh;
+  margin: 0;
+}
+
+.masthead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  min-height: 3.75rem;
+  padding: .65rem clamp(.85rem, 2vw, 1.6rem);
+  background: #fdfcf9;
+  border-bottom: 1px solid #e4e2da;
+}
+
+.identity,
+.save-indicator {
+  display: flex;
+  align-items: center;
+  gap: .7rem;
+}
+
+.mark {
+  position: relative;
+  width: 1.8rem;
+  height: 1.8rem;
+  flex: none;
+  border-radius: .55rem;
+  background: #253f35;
+}
+
+.mark::before,
+.mark::after {
+  position: absolute;
+  width: .57rem;
+  height: .57rem;
+  border: 1px solid #e2f3e5;
+  border-radius: .13rem;
+  content: "";
+}
+
+.mark::before { inset: .42rem auto auto .43rem; }
+.mark::after { inset: auto .41rem .42rem auto; }
+
+h1 {
+  margin: 0;
+  font-size: 1.04rem;
+  font-weight: 700;
+  letter-spacing: -.025em;
+}
+
+.save-indicator {
+  color: #494e45;
+  font-size: .75rem;
+}
+
+#status::before {
+  display: inline-block;
+  width: .42rem;
+  height: .42rem;
+  margin-inline-end: .44rem;
+  border-radius: 50%;
+  background: #9c7430;
+  vertical-align: .06em;
+  content: "";
+}
+
+#status[data-state="saved"]::before { background: #398051; }
+#status[data-state="error"] { color: #9b352e; }
+#status[data-state="error"]::before { background: currentColor; }
+
+#retry {
+  padding: .3rem .55rem;
+  border: 1px solid #cfcec3;
+  border-radius: .35rem;
+  background: #fff;
+  color: inherit;
+  cursor: pointer;
+}
+
+main {
+  min-height: 0;
+  padding: clamp(.35rem, 1vw, .85rem);
+}
+
+#board {
+  height: 100%;
+  background: #fbf9f4;
+  border: 1px solid #e3e0d5;
+  border-radius: .85rem;
+}

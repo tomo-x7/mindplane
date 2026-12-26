@@ -1,0 +1,100 @@
+import { createQuickdraw, Store } from '@quickdrawjs/core'
+import '@quickdrawjs/core/quickdraw.css'
+import './style.css'
+
+const status = document.querySelector('#status')
+const retry = document.querySelector('#retry')
+const endpoint = '/api/board'
+
+function showStatus(message, state, retryAction) {
+  status.textContent = message
+  status.dataset.state = state
+  retry.hidden = !retryAction
+  retry.onclick = retryAction ?? null
+}
+
+async function openBoard() {
+  showStatus('ボードを読み込み中', 'pending')
+  let initial
+  try {
+    const response = await fetch(endpoint, { cache: 'no-store' })
+    if (!response.ok) throw new Error('Could not load board')
+    initial = await response.json()
+  } catch {
+    showStatus('ボードを読み込めませんでした', 'error', openBoard)
+    return
+  }
+
+  const store = new Store()
+  store.loadSnapshot(initial.drawing)
+  const { editor } = createQuickdraw({
+    container: document.querySelector('#board'),
+    store,
+    grid: 'dots',
+  })
+  if (store.size > 0) editor.fitContent()
+  showStatus('保存済み', 'saved')
+
+  let revision = initial.revision
+  let changes = 0
+  let savedChanges = 0
+  let saving = false
+  let conflict = false
+  let timer
+
+  async function save() {
+    if (saving || conflict || changes === savedChanges) return
+    saving = true
+    const savingChanges = changes
+    showStatus('保存中', 'pending')
+
+    try {
+      const response = await fetch(endpoint, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          version: initial.version,
+          revision,
+          drawing: store.getSnapshot(),
+        }),
+      })
+      if (response.status === 409) {
+        conflict = true
+        showStatus('別のタブで更新されました。再読み込みが必要です', 'error')
+        return
+      }
+      if (response.status === 413) {
+        showStatus('ボードが保存上限を超えています', 'error')
+        return
+      }
+      if (!response.ok) throw new Error('Could not save board')
+      const saved = await response.json()
+      revision = saved.revision
+      savedChanges = savingChanges
+      if (changes === savedChanges) showStatus('保存済み', 'saved')
+    } catch {
+      showStatus('ボードを保存できませんでした', 'error', save)
+    } finally {
+      saving = false
+      if (!conflict && changes > savingChanges) scheduleSave()
+    }
+  }
+
+  function scheduleSave() {
+    clearTimeout(timer)
+    timer = setTimeout(save, 350)
+  }
+
+  store.listen(() => {
+    changes++
+    if (conflict) return
+    if (!saving) showStatus('未保存の変更', 'pending')
+    scheduleSave()
+  }, { source: 'user' })
+
+  window.addEventListener('beforeunload', (event) => {
+    if (changes !== savedChanges) event.preventDefault()
+  })
+}
+
+openBoard()
