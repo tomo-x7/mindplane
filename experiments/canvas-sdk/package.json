@@ -1,0 +1,22 @@
+{
+  "name": "@mindplane/canvas-sdk-poc",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1",
+    "build": "vite build",
+    "bench": "node benchmark.mjs"
+  },
+  "dependencies": {
+    "@excalidraw/excalidraw": "0.18.1",
+    "@quickdrawjs/core": "0.3.0",
+    "mermaid": "13.0.0",
+    "react": "18.3.1",
+    "react-dom": "18.3.1"
+  },
+  "devDependencies": {
+    "playwright": "1.66.1",
+    "vite": "8.4.6"
+  }
+}

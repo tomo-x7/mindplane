@@ -7,8 +7,8 @@
 Go 1.26 と Node.js 22.12 以降が必要です。リポジトリのルートで実行します。
 
 ```sh
-npm --prefix web ci
-npm --prefix web run build
+npm ci
+npm run build
 go run .
 ```
 
@@ -16,13 +16,22 @@ go run .
 
 別のタブで同じボードが更新された場合、古いリビジョンからの保存は競合になります。最新の状態で編集を再開するには、ボードを再読み込みしてください。
 
+## リポジトリ構成
+
+- [Board Server](apps/board-server) は Go の HTTP サーバーとボードの保存・復元を管理します。
+- [Web UI](apps/web) はキャンバスとチャットを提供します。
+- [SDK 比較 PoC](experiments/canvas-sdk) は Quickdraw と Excalidraw を同じページ構成で試せる独立ワークスペースです。
+- [設計資料](docs) にプロダクト構想と実装方針があります。
+
+Node プロジェクトはルートの npm workspaces と単一のロックファイルで管理します。通常のビルドは Web UI を作成します。SDK 比較は `npm run dev:canvas` で起動します。
+
 ## 設計と進捗
 
-最初の構成では、フレームワークなしで使える Quickdraw のスナップショットと変更通知を試しています。Quickdraw と Excalidraw はどちらも MIT ライセンスです。Quickdraw の Core は画面とキャンバスの座標変換やストアの差分を直接扱えます。Excalidraw は React のコンポーネントとして組み込み、変更通知とカスタム埋め込みを利用できます。[Quickdraw Core](https://github.com/quickdrawjs/quickdraw) ・ [Excalidraw API](https://docs.excalidraw.com/docs/@excalidraw/excalidraw/api/props/)
+キャンバスには Quickdraw Core を採用しています。描画とカードを別のレコードとして持ち、同じキャンバス座標で表示します。[SDK 比較結果](docs/canvas-sdk.md)
 
 ボードファイルは ZIP と JSON で、描画・添付・チャット・キャンバス上の表示位置をまとめて持ち運べます。保存済みボードは [ローカルのダウンロード経路](http://127.0.0.1:3000/api/board/archive) から取得できます。既存の `data/board.json` は、新しい既定ファイルがない場合に読み込みます。明示的に `.json` を保存先に指定すると JSON 形式で保存します。サーバーは保存時に直前の版を `.bak` に残し、元ファイルが破損した場合はバックアップから開きます。
 
-サーバーはボードのリビジョンを単調に進め、競合した更新を拒否します。Quickdraw の描画の取り消し・やり直しは、編集中のタブ内で行う新しい更新として保存されます。SDK の実機比較、AI連携、共同編集は子 Issue で追跡しています。
+サーバーはボードのリビジョンを単調に進め、競合した更新を拒否します。Quickdraw の描画の取り消し・やり直しは、編集中のタブ内で行う新しい更新として保存されます。AI連携、共同編集、対象端末での動作確認は子 Issue で追跡しています。
 
 ## ボードの使い方
 

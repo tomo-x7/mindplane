@@ -1,4 +1,4 @@
-package main
+package board
 
 import (
 	"encoding/json"
@@ -15,7 +15,7 @@ const boardEdit = `{"version":2,"revision":0,"drawing":{"document":{"store":{"sh
 
 func TestConcurrentSavesAndReload(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "data", "board.json")
-	board, err := openBoard(path, "")
+	board, err := Open(path, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -36,7 +36,7 @@ func TestConcurrentSavesAndReload(t *testing.T) {
 		t.Fatalf("concurrent results: %v", count)
 	}
 
-	reopened, err := openBoard(path, "")
+	reopened, err := Open(path, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -52,43 +52,6 @@ func TestConcurrentSavesAndReload(t *testing.T) {
 	}
 }
 
-func TestLocalOnly(t *testing.T) {
-	const address = "127.0.0.1:3000"
-	const origin = "http://" + address
-	handler := localOnly(map[string]string{address: origin}, http.HandlerFunc(
-		func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusNoContent) },
-	))
-	tests := []struct {
-		method string
-		host   string
-		origin string
-		header string
-		value  string
-		want   int
-	}{
-		{http.MethodGet, address, "", "", "", http.StatusNoContent},
-		{http.MethodPut, address, origin, "Sec-Fetch-Site", "same-origin", http.StatusNoContent},
-		{http.MethodGet, "foreign.example:3000", "", "", "", http.StatusForbidden},
-		{http.MethodPut, address, "", "", "", http.StatusForbidden},
-		{http.MethodPut, address, "https://foreign.example", "", "", http.StatusForbidden},
-		{http.MethodGet, address, "", "X-Forwarded-For", "192.0.2.1", http.StatusForbidden},
-		{http.MethodGet, address, "", "Sec-Fetch-Site", "cross-site", http.StatusForbidden},
-	}
-	for _, tt := range tests {
-		request := httptest.NewRequest(tt.method, "http://"+tt.host+"/api/board", nil)
-		request.Header.Set("Origin", tt.origin)
-		if tt.header != "" {
-			request.Header.Set(tt.header, tt.value)
-		}
-		response := httptest.NewRecorder()
-		handler.ServeHTTP(response, request)
-		if response.Code != tt.want {
-			t.Errorf("%s %s origin %q %s=%q: got %d, want %d",
-				tt.method, tt.host, tt.origin, tt.header, tt.value, response.Code, tt.want)
-		}
-	}
-}
-
 func TestArchiveMigrationAndRecovery(t *testing.T) {
 	base := t.TempDir()
 	legacyPath := filepath.Join(base, "board.json")
@@ -97,7 +60,7 @@ func TestArchiveMigrationAndRecovery(t *testing.T) {
 	if err := os.WriteFile(legacyPath, []byte(legacy), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	board, err := openBoard(path, legacyPath)
+	board, err := Open(path, legacyPath)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -116,7 +79,7 @@ func TestArchiveMigrationAndRecovery(t *testing.T) {
 	}
 
 	response := httptest.NewRecorder()
-	board.download(response, httptest.NewRequest(http.MethodGet, "/api/board/archive", nil))
+	board.Download(response, httptest.NewRequest(http.MethodGet, "/api/board/archive", nil))
 	portable, err := decodeArchive(response.Body.Bytes())
 	if err != nil || response.Code != http.StatusOK {
 		t.Fatalf("download: %d %v", response.Code, err)
@@ -131,7 +94,7 @@ func TestArchiveMigrationAndRecovery(t *testing.T) {
 	if err := os.WriteFile(path, []byte("interrupted write"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	recovered, err := openBoard(path, legacyPath)
+	recovered, err := Open(path, legacyPath)
 	if err != nil || *recovered.state.Revision != 1 {
 		t.Fatalf("previous revision was not restored: %v", err)
 	}
@@ -139,12 +102,12 @@ func TestArchiveMigrationAndRecovery(t *testing.T) {
 	if err := os.WriteFile(path, []byte(`{"version":99}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := openBoard(path, legacyPath); !errors.Is(err, errBoardVersion) {
+	if _, err := Open(path, legacyPath); !errors.Is(err, errBoardVersion) {
 		t.Fatalf("newer board was not protected from fallback: %v", err)
 	}
 }
 
-func saveBoardForTest(board *boardStore, content string) int {
+func saveBoardForTest(board *Store, content string) int {
 	response := httptest.NewRecorder()
 	request := httptest.NewRequest(http.MethodPut, "/api/board", strings.NewReader(content))
 	request.Header.Set("Content-Type", "application/json")

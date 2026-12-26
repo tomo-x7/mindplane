@@ -1,11 +1,11 @@
 import { createQuickdraw, Store } from '@quickdrawjs/core'
 import '@quickdrawjs/core/quickdraw.css'
 import './style.css'
-import { canvasCards } from './canvas-cards.js'
-import { setupCharts } from './charts.js'
-import { setupChats } from './chats.js'
-import { setupContext } from './context.js'
-import { setupFrames } from './frames.js'
+import { canvasCards } from './board/canvas-cards.js'
+import { setupCharts } from './board/charts.js'
+import { setupChats } from './chat/chats.js'
+import { setupContext } from './chat/context.js'
+import { setupFrames } from './board/frames.js'
 
 const status = document.querySelector('#status')
 const retry = document.querySelector('#retry')

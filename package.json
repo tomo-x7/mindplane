@@ -1,0 +1,17 @@
+{
+  "name": "mindplane",
+  "private": true,
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "workspaces": [
+    "apps/web",
+    "experiments/canvas-sdk"
+  ],
+  "scripts": {
+    "build": "npm run build --workspace @mindplane/web",
+    "dev:canvas": "npm run dev --workspace @mindplane/canvas-sdk-poc",
+    "build:canvas": "npm run build --workspace @mindplane/canvas-sdk-poc",
+    "bench:canvas": "npm run bench --workspace @mindplane/canvas-sdk-poc"
+  }
+}

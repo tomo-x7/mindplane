@@ -1,4 +1,4 @@
-package main
+package board
 
 import (
 	"bytes"
@@ -17,17 +17,19 @@ import (
 
 var errBoardContents = errors.New("invalid board contents")
 
-type boardStore struct {
+// Store owns the validated board and persists revision-checked updates.
+type Store struct {
 	mu      sync.Mutex
 	path    string
 	state   boardState
 	hasFile bool
 }
 
-func openBoard(path, legacyPath string) (*boardStore, error) {
+// Open loads the board file, its recovery copy, or the legacy working file.
+func Open(path, legacyPath string) (*Store, error) {
 	state, err := readBoard(path)
 	if err == nil {
-		return &boardStore{path: path, state: state, hasFile: true}, nil
+		return &Store{path: path, state: state, hasFile: true}, nil
 	}
 	if !errors.Is(err, os.ErrNotExist) && !errors.Is(err, errBoardContents) {
 		return nil, err
@@ -36,7 +38,7 @@ func openBoard(path, legacyPath string) (*boardStore, error) {
 	backup, backupErr := readBoard(path + ".bak")
 	if backupErr == nil {
 		log.Printf("restored board from backup %q at revision %d", path+".bak", *backup.Revision)
-		return &boardStore{path: path, state: backup, hasFile: true}, nil
+		return &Store{path: path, state: backup, hasFile: true}, nil
 	}
 	if !errors.Is(backupErr, os.ErrNotExist) || !errors.Is(err, os.ErrNotExist) {
 		return nil, errors.Join(err, backupErr)
@@ -45,13 +47,13 @@ func openBoard(path, legacyPath string) (*boardStore, error) {
 	if legacyPath != "" {
 		state, err = readBoard(legacyPath)
 		if err == nil {
-			return &boardStore{path: path, state: state, hasFile: true}, nil
+			return &Store{path: path, state: state, hasFile: true}, nil
 		}
 		if !errors.Is(err, os.ErrNotExist) {
 			return nil, err
 		}
 	}
-	return &boardStore{path: path, state: newBoard()}, nil
+	return &Store{path: path, state: newBoard()}, nil
 }
 
 func readBoard(path string) (boardState, error) {
@@ -84,7 +86,7 @@ func readBoard(path string) (boardState, error) {
 	return state, nil
 }
 
-func (board *boardStore) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+func (board *Store) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	switch r.Method {
 	case http.MethodGet:
@@ -101,7 +103,8 @@ func (board *boardStore) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (board *boardStore) download(w http.ResponseWriter, r *http.Request) {
+// Download serves a portable archive of the latest saved revision.
+func (board *Store) Download(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		w.Header().Set("Allow", "GET")
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -122,7 +125,7 @@ func (board *boardStore) download(w http.ResponseWriter, r *http.Request) {
 	w.Write(archive)
 }
 
-func (board *boardStore) save(w http.ResponseWriter, r *http.Request) {
+func (board *Store) save(w http.ResponseWriter, r *http.Request) {
 	mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	if err != nil || mediaType != "application/json" {
 		http.Error(w, "expected application/json", http.StatusUnsupportedMediaType)
@@ -174,7 +177,7 @@ func (board *boardStore) save(w http.ResponseWriter, r *http.Request) {
 	}{*next.Revision})
 }
 
-func (board *boardStore) persist(next boardState, encoded []byte) error {
+func (board *Store) persist(next boardState, encoded []byte) error {
 	useJSON := strings.EqualFold(filepath.Ext(board.path), ".json")
 	if !useJSON {
 		var err error
