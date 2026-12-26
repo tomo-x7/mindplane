@@ -42,3 +42,19 @@ func TestLocalOnly(t *testing.T) {
 		}
 	}
 }
+
+func TestPublicListenerRequiresAuthenticationAndTLS(t *testing.T) {
+	local := listenOptions{mode: "local", ip: "0.0.0.0", port: 3000}
+	if _, err := local.policy(); err == nil {
+		t.Fatal("local authentication was accepted on a non-loopback interface")
+	}
+	pair := listenOptions{mode: "pairing", ip: "0.0.0.0", port: 3000, public: "https://board.example.com"}
+	if _, err := pair.policy(); err == nil {
+		t.Fatal("the public listener was accepted without TLS")
+	}
+	pair.cert, pair.key = "cert.pem", "private.pem"
+	policy, err := pair.policy()
+	if err != nil || policy.origins["board.example.com"] != "https://board.example.com" || !policy.secure {
+		t.Fatalf("explicit TLS policy: %+v %v", policy, err)
+	}
+}

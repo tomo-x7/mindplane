@@ -18,6 +18,7 @@ import (
 	"github.com/tomo-x7/mindplane/apps/board-server/internal/board"
 	"github.com/tomo-x7/mindplane/apps/board-server/internal/boardtools"
 	"github.com/tomo-x7/mindplane/apps/board-server/internal/chatrun"
+	"github.com/tomo-x7/mindplane/apps/board-server/internal/ownerauth"
 )
 
 const defaultBoardPath = "data/board.mindplane"
@@ -25,7 +26,17 @@ const defaultBoardPath = "data/board.mindplane"
 // Run starts the local Board Server with the given CLI arguments.
 func Run(args []string) error {
 	flags := flag.NewFlagSet("mindplane", flag.ContinueOnError)
-	port := flags.Int("port", 3000, "loopback HTTP port")
+	port := flags.Int("port", 3000, "HTTP port")
+	bind := flags.String("listen", "127.0.0.1", "listener IP address")
+	mode := flags.String("auth", ownerauth.Local, "Owner authentication mode (local, pairing, cloudflare-access)")
+	public := flags.String("public-origin", "", "externally visible HTTPS origin")
+	cert := flags.String("tls-cert", "", "TLS certificate path")
+	key := flags.String("tls-key", "", "TLS private key path")
+	proxy := flags.Bool("behind-tls-proxy", false, "accept a trusted TLS reverse proxy on loopback")
+	devices := flags.String("owner-devices", "", "Owner device state file, separate from the board")
+	issuer := flags.String("access-issuer", "", "Cloudflare Access HTTPS team domain")
+	audience := flags.String("access-audience", "", "Cloudflare Access application audience")
+	email := flags.String("access-owner", "", "single Owner email admitted by Cloudflare Access")
 	ui := flags.String("ui", "apps/web/dist", "directory containing the built Web UI")
 	boardPath := flags.String("board", defaultBoardPath, "board state file")
 	aiConfig := flags.String("ai-config", "", "path to a trusted local AI provider configuration")
@@ -73,10 +84,26 @@ func Run(args []string) error {
 	}
 	chats := chatrun.New(store, provider, grant)
 
-	address := fmt.Sprintf("127.0.0.1:%d", *port)
-	localhost := fmt.Sprintf("localhost:%d", *port)
-	origins := map[string]string{address: "http://" + address, localhost: "http://" + localhost}
+	policy, err := (listenOptions{
+		mode: *mode, ip: *bind, port: *port, public: *public, cert: *cert, key: *key, behindTLS: *proxy,
+	}).policy()
+	if err != nil {
+		return err
+	}
+	lifetime, end := context.WithCancel(context.Background())
+	defer end()
+	if *devices == "" {
+		*devices = filepath.Join(filepath.Dir(*boardPath), "owner-devices.json")
+	}
+	gate, err := ownerauth.Open(lifetime, ownerauth.Config{
+		Mode: *mode, Secure: policy.secure, DeviceFile: *devices,
+		AccessIssuer: *issuer, AccessAudience: *audience, OwnerEmail: *email,
+	})
+	if err != nil {
+		return err
+	}
 	mux := http.NewServeMux()
+	gate.Register(mux)
 	mux.Handle("/api/board", store)
 	mux.HandleFunc("/api/board/archive", store.Download)
 	chats.Register(mux)
@@ -85,22 +112,32 @@ func Run(args []string) error {
 	}
 	mux.Handle("/", http.FileServer(http.Dir(*ui)))
 
-	listener, err := net.Listen("tcp4", address)
+	listener, err := net.Listen("tcp", policy.address)
 	if err != nil {
 		return err
 	}
 	server := &http.Server{
-		Handler:           localOnly(origins, mux),
+		Handler:           originGuard(policy, gate.Guard(mux)),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      30 * time.Second,
 		IdleTimeout:       time.Minute,
 	}
-	log.Printf("Mindplane: http://%s", address)
+	if *public != "" {
+		log.Printf("Mindplane: %s", *public)
+	} else {
+		log.Printf("Mindplane: http://%s", policy.address)
+	}
 	signaled, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	serverError := make(chan error, 1)
-	go func() { serverError <- server.Serve(listener) }()
+	go func() {
+		if *cert != "" {
+			serverError <- server.ServeTLS(listener, *cert, *key)
+		} else {
+			serverError <- server.Serve(listener)
+		}
+	}()
 	select {
 	case <-signaled.Done():
 		shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -117,25 +154,4 @@ func Run(args []string) error {
 		chats.Stop(shutdown)
 		return err
 	}
-}
-
-func localOnly(origins map[string]string, next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("X-Content-Type-Options", "nosniff")
-		w.Header().Set("X-Frame-Options", "DENY")
-		origin, allowed := origins[r.Host]
-		fetchSite := r.Header.Get("Sec-Fetch-Site")
-		if !allowed || r.Header.Get("Forwarded") != "" || r.Header.Get("X-Forwarded-Host") != "" ||
-			r.Header.Get("X-Forwarded-For") != "" || r.Header.Get("X-Forwarded-Proto") != "" ||
-			fetchSite == "cross-site" || fetchSite == "same-site" {
-			http.Error(w, "local access only", http.StatusForbidden)
-			return
-		}
-		requestOrigin := r.Header.Get("Origin")
-		if (requestOrigin != "" || (r.Method != http.MethodGet && r.Method != http.MethodHead)) && requestOrigin != origin {
-			http.Error(w, "invalid origin", http.StatusForbidden)
-			return
-		}
-		next.ServeHTTP(w, r)
-	})
 }

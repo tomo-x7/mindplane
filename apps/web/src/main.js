@@ -9,6 +9,7 @@ import { setupContext } from './chat/context.js'
 import { setupFrames } from './board/frames.js'
 import { applyToolEdit, mergeToolEdit } from './board/sync.js'
 import { captureViewport } from './board/capture.js'
+import { authenticateOwner } from './owner/devices.js'
 
 const status = document.querySelector('#status')
 const retry = document.querySelector('#retry')
@@ -259,4 +260,13 @@ async function openBoard() {
   })
 }
 
-openBoard()
+async function start() {
+  try {
+    await authenticateOwner()
+    await openBoard()
+  } catch (error) {
+    showStatus(error.message || '接続できませんでした', 'error', start)
+  }
+}
+
+start()

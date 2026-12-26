@@ -17,6 +17,7 @@
         <button id="add-frame" type="button">フレーム</button>
         <button id="toggle-chats" type="button" aria-controls="chat-panel" aria-expanded="false">チャット</button>
         <button id="edit-memory" type="button">共有メモリ</button>
+        <button id="owner-devices" type="button" hidden>端末管理</button>
         <button id="undo-ai-edit" type="button" hidden>AI 編集を元に戻す</button>
         <button id="zoom-to-content" type="button">全体を表示</button>
         <a id="download-board" href="/api/board/archive" download>保存版をダウンロード</a>
@@ -85,6 +86,27 @@
         <p id="context-error" role="alert" hidden></p>
         <button class="primary-button" type="submit">追加</button>
       </form>
+    </dialog>
+    <dialog id="owner-pair-dialog" aria-labelledby="owner-pair-title">
+      <form>
+        <header class="dialog-header"><h2 id="owner-pair-title">オーナー端末を登録</h2></header>
+        <label for="pair-code">ペアリングコード</label>
+        <input id="pair-code" name="code" autocomplete="one-time-code" maxlength="64" required>
+        <label for="device-name">端末名</label>
+        <input id="device-name" name="device" maxlength="36">
+        <p role="alert" class="chat-error" hidden></p>
+        <button type="submit" class="primary-button">登録</button>
+      </form>
+    </dialog>
+    <dialog id="owner-device-dialog" aria-labelledby="owner-device-title">
+      <header class="dialog-header">
+        <h2 id="owner-device-title">オーナー端末</h2>
+        <button type="button" data-close>閉じる</button>
+      </header>
+      <ul class="device-list"></ul>
+      <button id="owner-new-code" type="button">ペアリングコードを発行</button>
+      <output hidden></output>
+      <p role="alert" class="chat-error" hidden></p>
     </dialog>
     <script type="module" src="/src/main.js"></script>
   </body>

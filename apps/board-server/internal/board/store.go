@@ -13,6 +13,8 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+
+	"github.com/tomo-x7/mindplane/apps/board-server/internal/disk"
 )
 
 var errBoardContents = errors.New("invalid board contents")
@@ -225,33 +227,9 @@ func (board *Store) persist(next boardState, encoded []byte) error {
 		if err != nil {
 			return err
 		}
-		if err := writeBoardFile(board.path+".bak", backup); err != nil {
+		if err := disk.WriteAtomic(board.path+".bak", backup); err != nil {
 			return err
 		}
 	}
-	return writeBoardFile(board.path, encoded)
-}
-
-func writeBoardFile(path string, data []byte) error {
-	folder := filepath.Dir(path)
-	if err := os.MkdirAll(folder, 0o700); err != nil {
-		return err
-	}
-	file, err := os.CreateTemp(folder, ".mindplane-*.tmp")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(file.Name())
-	defer file.Close()
-
-	if _, err := file.Write(data); err != nil {
-		return err
-	}
-	if err := file.Sync(); err != nil {
-		return err
-	}
-	if err := file.Close(); err != nil {
-		return err
-	}
-	return os.Rename(file.Name(), path)
+	return disk.WriteAtomic(board.path, encoded)
 }

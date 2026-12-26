@@ -12,7 +12,7 @@ npm run build
 go run .
 ```
 
-ブラウザで http://127.0.0.1:3000 を開きます。HTTP はループバック専用です。保存先は `data/board.mindplane` です。`go run . -port 3001 -board path/to/board.mindplane` で変更できます。Web UI は再ビルドすると反映されます。
+ブラウザで http://127.0.0.1:3000 を開きます。既定の HTTP はループバック専用です。端末認証と公開方法は [オーナー認証](docs/owner-access.md) を参照してください。保存先は `data/board.mindplane` です。`go run . -port 3001 -board path/to/board.mindplane` で変更できます。Web UI は再ビルドすると反映されます。
 
 別のタブで同じボードが更新された場合、古いリビジョンからの保存は競合になります。最新の状態で編集を再開するには、ボードを再読み込みしてください。
 
