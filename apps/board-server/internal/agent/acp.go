@@ -56,7 +56,9 @@ func (provider *stdioProvider) acp(ctx context.Context, conn *rpc, dir, prompt s
 		ID string `json:"sessionId"`
 	}
 	servers := []any{}
+	var enabledTools *MCPConnection
 	if tools != nil && init.Capabilities.MCP.HTTP {
+		enabledTools = tools
 		servers = append(servers, map[string]any{
 			"type": "http", "name": "mindplane", "url": tools.URL,
 			"headers": []map[string]string{{"name": "Authorization", "value": "Bearer " + tools.Token}},
@@ -73,7 +75,7 @@ func (provider *stdioProvider) acp(ctx context.Context, conn *rpc, dir, prompt s
 		StopReason string `json:"stopReason"`
 	}
 	err := conn.call(ctx, "session/prompt", map[string]any{
-		"sessionId": sessionID, "prompt": []map[string]string{{"type": "text", "text": chatInstructions + "\n\n" + prompt}},
+		"sessionId": sessionID, "prompt": []map[string]string{{"type": "text", "text": instructionsFor(enabledTools) + "\n\n" + prompt}},
 	}, &result, handle)
 	if ctx.Err() != nil {
 		conn.interrupt("session/cancel", map[string]string{"sessionId": sessionID}, false)

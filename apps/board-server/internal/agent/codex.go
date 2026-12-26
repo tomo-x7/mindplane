@@ -89,7 +89,7 @@ func (provider *stdioProvider) codex(ctx context.Context, conn *rpc, dir, prompt
 	}
 	params := map[string]any{
 		"cwd": dir, "sandbox": "read-only", "approvalPolicy": "never", "ephemeral": true,
-		"developerInstructions": chatInstructions,
+		"developerInstructions": instructionsFor(tools),
 		"config":                map[string]any{"web_search": "disabled"},
 	}
 	if provider.Model != "" {

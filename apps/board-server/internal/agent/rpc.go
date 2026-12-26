@@ -19,6 +19,7 @@ type rpcMessage struct {
 	Params json.RawMessage `json:"params"`
 	Result json.RawMessage `json:"result"`
 	Error  json.RawMessage `json:"error"`
+	Raw    json.RawMessage `json:"-"`
 }
 
 type rpcRead struct {
@@ -77,6 +78,7 @@ func (conn *rpc) read(ctx context.Context) {
 			}
 			return
 		}
+		message.Raw = bytes.Clone(scanner.Bytes())
 		select {
 		case conn.messages <- rpcRead{message: message}:
 		case <-ctx.Done():

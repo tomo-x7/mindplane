@@ -75,6 +75,18 @@ func Load(path string) (Provider, error) {
 			settings.Command = "codex"
 		}
 		settings.Args = append([]string{"app-server", "--listen", "stdio://"}, settings.Args...)
+	case "claude":
+		if settings.Command == "" {
+			settings.Command = "claude"
+		}
+	case "antigravity":
+		if settings.Command == "" {
+			settings.Command = "agy"
+		}
+		settings.Args = append([]string{"acp"}, settings.Args...)
+		if settings.Model != "" {
+			return nil, errors.New("configure the Antigravity model in its CLI")
+		}
 	case "acp":
 		if settings.Command == "" {
 			return nil, errors.New("ACP configuration requires a command")
@@ -83,7 +95,7 @@ func Load(path string) (Provider, error) {
 			return nil, errors.New("use ACP command arguments to configure its model")
 		}
 	default:
-		return nil, errors.New("AI provider type must be codex or acp")
+		return nil, errors.New("AI provider type must be codex, antigravity, claude, or acp")
 	}
 	envName := regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 	for _, name := range settings.Env {
@@ -103,10 +115,16 @@ func Load(path string) (Provider, error) {
 }
 
 func (provider *stdioProvider) Name() string {
-	if provider.Type == "codex" {
+	switch provider.Type {
+	case "codex":
 		return "Codex"
+	case "claude":
+		return "Claude"
+	case "antigravity":
+		return "Antigravity"
+	default:
+		return "ACP"
 	}
-	return "ACP"
 }
 
 func (provider *stdioProvider) Run(ctx context.Context, prompt string, tools *MCPConnection, emit func(string) error) error {
@@ -118,16 +136,27 @@ func (provider *stdioProvider) Run(ctx context.Context, prompt string, tools *MC
 		return err
 	}
 	defer os.RemoveAll(dir)
-	conn, err := openRPC(provider.Command, provider.Args, dir, providerEnv(provider.Type, provider.Env))
+	args := provider.Args
+	if provider.Type == "claude" {
+		args, err = provider.claudeArgs(dir, tools)
+		if err != nil {
+			return err
+		}
+	}
+	conn, err := openRPC(provider.Command, args, dir, providerEnv(provider.Type, provider.Env))
 	if err != nil {
 		return err
 	}
 	defer conn.close()
 
-	if provider.Type == "codex" {
+	switch provider.Type {
+	case "codex":
 		return provider.codex(ctx, conn, dir, prompt, tools, emit)
+	case "claude":
+		return provider.claude(ctx, conn, prompt, emit)
+	default:
+		return provider.acp(ctx, conn, dir, prompt, tools, emit)
 	}
-	return provider.acp(ctx, conn, dir, prompt, tools, emit)
 }
 
 func providerEnv(kind string, extra []string) []string {
@@ -157,4 +186,11 @@ func providerEnv(kind string, extra []string) []string {
 		}
 	}
 	return env
+}
+
+func instructionsFor(tools *MCPConnection) string {
+	if tools == nil {
+		return chatInstructions
+	}
+	return "You are assisting with a Mindplane board conversation. Answer the user in text. Use only the authorized Mindplane board tools when useful. Do not run commands, read local files, or browse."
 }

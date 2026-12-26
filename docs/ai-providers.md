@@ -28,6 +28,22 @@ ACP v1 対応のプロバイダーを起動する正式なコマンドを指定�
 
 追加の環境変数を渡す場合は `env` に変数名を書きます。値はホストの環境から読み込みます。Mindplane の ACP クライアントはテキスト応答と中断に対応し、クライアント側のファイルや端末への許可要求は取り消します。プロバイダーのコマンドはホスト上で信頼できるものを指定してください。[ACP v1](https://agentclientprotocol.com/protocol/v1/overview)
 
+## Antigravity と Claude Code
+
+Antigravity は公式 CLI の ACP を使用します。ホスト上で `agy acp --login` を実行してから、次の設定で起動します。[Antigravity ACP](https://antigravity.google/docs/cli/acp/)
+
+```json
+{"type":"antigravity"}
+```
+
+Claude は公式の Claude Code CLI と stream-json を使用します。ホスト上の Claude Code で認証してから指定します。組み込みファイル・端末ツールを無効にし、ボード MCP を有効にした場合だけ、このホストの MCP サーバーを接続します。[Claude Code CLI](https://code.claude.com/docs/en/cli-reference)
+
+```json
+{"type":"claude"}
+```
+
+Antigravity のプロトコルは ACP の検証用プロセス、Claude は stream-json の検証用プロセスで確認しています。対象アカウントの利用枠と実プロバイダー応答は各 CLI のログイン環境で確認します。
+
 ## MCP ボードツール
 
 `-board-mcp` を付けると、各実行がボード内の検索、オブジェクト・会話・共有メモリの取得、一時的なレーザー描画、開いているボードのスクリーンショットを使えます。ACP ではプロバイダーが MCP HTTP の対応を通知した場合に接続します。
