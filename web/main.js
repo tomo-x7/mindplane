@@ -1,6 +1,9 @@
 import { createQuickdraw, Store } from '@quickdrawjs/core'
 import '@quickdrawjs/core/quickdraw.css'
 import './style.css'
+import { canvasCards } from './canvas-cards.js'
+import { setupCharts } from './charts.js'
+import { setupChats } from './chats.js'
 
 const status = document.querySelector('#status')
 const retry = document.querySelector('#retry')
@@ -32,7 +35,6 @@ async function openBoard() {
     store,
     grid: 'dots',
   })
-  if (store.size > 0) editor.fitContent()
   showStatus('保存済み', 'saved')
 
   let revision = initial.revision
@@ -56,6 +58,9 @@ async function openBoard() {
           version: initial.version,
           revision,
           drawing: store.getSnapshot(),
+          objects: initial.objects,
+          views: initial.views,
+          chats: initial.chats,
         }),
       })
       if (response.status === 409) {
@@ -85,12 +90,20 @@ async function openBoard() {
     timer = setTimeout(save, 350)
   }
 
-  store.listen(() => {
+  function changed() {
     changes++
     if (conflict) return
     if (!saving) showStatus('未保存の変更', 'pending')
     scheduleSave()
-  }, { source: 'user' })
+  }
+
+  store.listen(changed, { source: 'user' })
+  const cards = canvasCards(editor, document.querySelector('#cards'))
+  setupCharts(initial.objects, cards, changed)
+  setupChats(initial.chats, initial.views, cards, changed)
+  cards.fit()
+  document.querySelector('#zoom-to-content').addEventListener('click', cards.fit)
+  document.querySelector('.actions').hidden = false
 
   window.addEventListener('beforeunload', (event) => {
     if (changes !== savedChanges) event.preventDefault()

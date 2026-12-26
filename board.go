@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -10,86 +11,75 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 )
 
-const (
-	boardVersion = 1
-	maxBoardSize = 16 << 20
-)
-
-type boardState struct {
-	Version  int             `json:"version"`
-	Revision *uint64         `json:"revision"`
-	Drawing  json.RawMessage `json:"drawing"`
-}
+var errBoardContents = errors.New("invalid board contents")
 
 type boardStore struct {
-	mu    sync.Mutex
-	path  string
-	state boardState
+	mu      sync.Mutex
+	path    string
+	state   boardState
+	hasFile bool
 }
 
-func openBoard(path string) (*boardStore, error) {
-	var revision uint64
-	board := &boardStore{
-		path: path,
-		state: boardState{
-			Version:  boardVersion,
-			Revision: &revision,
-			Drawing:  json.RawMessage(`{"document":{"store":{}}}`),
-		},
+func openBoard(path, legacyPath string) (*boardStore, error) {
+	state, err := readBoard(path)
+	if err == nil {
+		return &boardStore{path: path, state: state, hasFile: true}, nil
 	}
+	if !errors.Is(err, os.ErrNotExist) && !errors.Is(err, errBoardContents) {
+		return nil, err
+	}
+
+	backup, backupErr := readBoard(path + ".bak")
+	if backupErr == nil {
+		log.Printf("restored board from backup %q at revision %d", path+".bak", *backup.Revision)
+		return &boardStore{path: path, state: backup, hasFile: true}, nil
+	}
+	if !errors.Is(backupErr, os.ErrNotExist) || !errors.Is(err, os.ErrNotExist) {
+		return nil, errors.Join(err, backupErr)
+	}
+
+	if legacyPath != "" {
+		state, err = readBoard(legacyPath)
+		if err == nil {
+			return &boardStore{path: path, state: state, hasFile: true}, nil
+		}
+		if !errors.Is(err, os.ErrNotExist) {
+			return nil, err
+		}
+	}
+	return &boardStore{path: path, state: newBoard()}, nil
+}
+
+func readBoard(path string) (boardState, error) {
 	file, err := os.Open(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return board, nil
-	}
 	if err != nil {
-		return nil, fmt.Errorf("open board: %w", err)
+		return boardState{}, err
 	}
 	defer file.Close()
-
-	contents, err := io.ReadAll(io.LimitReader(file, maxBoardSize+1))
+	contents, err := io.ReadAll(io.LimitReader(file, maxArchiveSize+1))
 	if err != nil {
-		return nil, fmt.Errorf("read board: %w", err)
+		return boardState{}, err
 	}
-	if len(contents) > maxBoardSize {
-		return nil, errors.New("board file exceeds size limit")
+	if len(contents) > maxArchiveSize {
+		return boardState{}, fmt.Errorf("%w: %q exceeds size limit", errBoardContents, path)
 	}
-	state, err := decodeBoard(contents)
-	if err != nil {
-		return nil, fmt.Errorf("read board: %w", err)
-	}
-	board.state = state
-	return board, nil
-}
-
-func decodeBoard(data []byte) (boardState, error) {
 	var state boardState
-	if err := json.Unmarshal(data, &state); err != nil {
-		return state, err
+	if bytes.HasPrefix(contents, []byte("PK\x03\x04")) {
+		state, err = decodeArchive(contents)
+	} else if len(contents) <= maxBoardSize {
+		state, err = decodeBoard(contents, true)
+	} else {
+		err = errors.New("JSON board exceeds size limit")
 	}
-	if state.Version != boardVersion {
-		return state, errors.New("unsupported board version")
+	if errors.Is(err, errBoardVersion) {
+		return state, fmt.Errorf("read %q: %w", path, err)
 	}
-	if state.Revision == nil {
-		return state, errors.New("board revision is required")
-	}
-
-	var drawing struct {
-		Document struct {
-			Store map[string]struct {
-				ID string `json:"id"`
-			} `json:"store"`
-		} `json:"document"`
-	}
-	if err := json.Unmarshal(state.Drawing, &drawing); err != nil || drawing.Document.Store == nil {
-		return state, errors.New("invalid drawing snapshot")
-	}
-	for id, record := range drawing.Document.Store {
-		if id == "" || record.ID != id {
-			return state, errors.New("invalid drawing record ID")
-		}
+	if err != nil {
+		return state, fmt.Errorf("%w: read %q: %v", errBoardContents, path, err)
 	}
 	return state, nil
 }
@@ -111,6 +101,27 @@ func (board *boardStore) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+func (board *boardStore) download(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		w.Header().Set("Allow", "GET")
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	board.mu.Lock()
+	state := board.state
+	board.mu.Unlock()
+	archive, err := encodeArchive(state)
+	if err != nil {
+		log.Printf("export board: %v", err)
+		http.Error(w, "could not export board", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Content-Type", "application/zip")
+	w.Header().Set("Content-Disposition", `attachment; filename="board.mindplane"`)
+	w.Write(archive)
+}
+
 func (board *boardStore) save(w http.ResponseWriter, r *http.Request) {
 	mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	if err != nil || mediaType != "application/json" {
@@ -128,7 +139,7 @@ func (board *boardStore) save(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "could not read board", http.StatusBadRequest)
 		return
 	}
-	next, err := decodeBoard(data)
+	next, err := decodeBoard(data, false)
 	if err != nil {
 		http.Error(w, "invalid board snapshot", http.StatusBadRequest)
 		return
@@ -136,11 +147,12 @@ func (board *boardStore) save(w http.ResponseWriter, r *http.Request) {
 
 	board.mu.Lock()
 	defer board.mu.Unlock()
-	if *next.Revision != *board.state.Revision {
-		http.Error(w, "board was updated elsewhere", http.StatusConflict)
+	if *next.Revision != *board.state.Revision || *next.Revision == maxRevision {
+		http.Error(w, "board revision conflict", http.StatusConflict)
 		return
 	}
 	*next.Revision = *board.state.Revision + 1
+
 	encoded, err := json.Marshal(next)
 	if err != nil {
 		http.Error(w, "could not encode board", http.StatusInternalServerError)
@@ -150,24 +162,51 @@ func (board *boardStore) save(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "board exceeds size limit", http.StatusRequestEntityTooLarge)
 		return
 	}
-	if err := writeBoard(board.path, encoded); err != nil {
+	if err := board.persist(next, encoded); err != nil {
 		log.Printf("save board: %v", err)
 		http.Error(w, "could not save board", http.StatusInternalServerError)
 		return
 	}
-	board.state = next
+	board.state, board.hasFile = next, true
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(struct {
 		Revision uint64 `json:"revision"`
 	}{*next.Revision})
 }
 
-func writeBoard(path string, data []byte) error {
+func (board *boardStore) persist(next boardState, encoded []byte) error {
+	useJSON := strings.EqualFold(filepath.Ext(board.path), ".json")
+	if !useJSON {
+		var err error
+		encoded, err = encodeArchive(next)
+		if err != nil {
+			return err
+		}
+	}
+	if board.hasFile {
+		var backup []byte
+		var err error
+		if useJSON {
+			backup, err = json.Marshal(board.state)
+		} else {
+			backup, err = encodeArchive(board.state)
+		}
+		if err != nil {
+			return err
+		}
+		if err := writeBoardFile(board.path+".bak", backup); err != nil {
+			return err
+		}
+	}
+	return writeBoardFile(board.path, encoded)
+}
+
+func writeBoardFile(path string, data []byte) error {
 	folder := filepath.Dir(path)
 	if err := os.MkdirAll(folder, 0o700); err != nil {
 		return err
 	}
-	file, err := os.CreateTemp(folder, ".mindplane-*.json")
+	file, err := os.CreateTemp(folder, ".mindplane-*.tmp")
 	if err != nil {
 		return err
 	}

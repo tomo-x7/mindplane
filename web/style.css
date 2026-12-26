@@ -102,3 +102,294 @@ main {
   border: 1px solid #e3e0d5;
   border-radius: .85rem;
 }
+
+#surface {
+  position: relative;
+  height: 100%;
+}
+
+#cards {
+  position: absolute;
+  inset: 1px;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 5;
+}
+
+.actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: .4rem;
+  margin-left: auto;
+}
+
+[hidden] { display: none !important; }
+
+.actions button,
+.actions a,
+.canvas-card button,
+dialog button {
+  border: 1px solid #d9d9cf;
+  border-radius: .4rem;
+  padding: .35rem .55rem;
+  background: #fff;
+  color: #293d34;
+  font: inherit;
+  font-size: .75rem;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.actions button:hover,
+.actions a:hover,
+.canvas-card button:hover,
+dialog button:hover {
+  background: #eff3ec;
+}
+
+.canvas-card {
+  position: absolute;
+  top: 0;
+  left: 0;
+  overflow: hidden;
+  transform-origin: 0 0;
+  border: 1px solid #cdd5c9;
+  border-radius: .7rem;
+  background: #fff;
+  box-shadow: 0 3px 12px #293d3421;
+  pointer-events: auto;
+}
+
+.canvas-card > header {
+  display: flex;
+  align-items: center;
+  gap: .35rem;
+  padding: .42rem;
+  background: #eef3eb;
+  border-bottom: 1px solid #e1e9df;
+}
+
+.canvas-card .card-title {
+  min-width: 0;
+  flex: 1;
+  border-color: transparent;
+  background: transparent;
+  color: #253f35;
+  font-size: .83rem;
+  font-weight: 650;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.drag-handle {
+  touch-action: none;
+  cursor: grab !important;
+}
+.drag-handle:active { cursor: grabbing !important; }
+
+.chart-card { width: 350px; }
+
+.diagram-body {
+  display: grid;
+  place-items: center;
+  height: 190px;
+  color: #545e54;
+  font-size: .8rem;
+}
+
+.diagram-body iframe {
+  width: 100%;
+  height: 100%;
+  border: 0;
+  pointer-events: none;
+}
+
+dialog {
+  width: min(35rem, calc(100% - 2rem));
+  max-height: calc(100% - 2rem);
+  border: 1px solid #d8ddd4;
+  border-radius: .9rem;
+  padding: 1.1rem;
+  background: #fdfcf9;
+  color: #253f35;
+}
+dialog::backdrop { background: #263b3270; }
+dialog form { display: grid; gap: .65rem; }
+.dialog-header { display: flex; align-items: center; justify-content: space-between; gap: .6rem; }
+.dialog-header h2 { margin: 0; font-size: 1.05rem; }
+
+dialog label { font-size: .82rem; }
+dialog input, dialog textarea {
+  width: 100%;
+  border: 1px solid #d2d9cf;
+  border-radius: .4rem;
+  background: white;
+  color: #242721;
+  padding: .55rem;
+  font: inherit;
+}
+dialog textarea { font-family: ui-monospace, monospace; resize: vertical; }
+
+dialog .primary-button {
+  background: #253f35;
+  border-color: #253f35;
+  color: #fff;
+  justify-self: end;
+}
+dialog .primary-button:hover { background: #39574a; }
+dialog .primary-button:disabled { opacity: .6; }
+#chart-error { margin: 0; color: #9b352e; font-size: .85rem; }
+
+@media (max-width: 660px) {
+  .masthead { flex-wrap: wrap; gap: .5rem; }
+  .actions { order: 2; justify-content: flex-start; flex-basis: 100%; margin-left: 0; }
+  .save-indicator { margin-left: auto; }
+}
+
+.card-ink {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 1;
+}
+
+#cards[data-draw-through="true"] .chart-card {
+  pointer-events: none;
+}
+
+#cards[data-draw-through="true"] .chart-card > header {
+  pointer-events: auto;
+}
+
+.workspace {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  min-height: 0;
+}
+
+.workspace main { grid-column: 2; }
+
+#chat-panel {
+  display: grid;
+  grid-template: auto minmax(0, auto) minmax(0, 1fr) / minmax(0, 1fr);
+  gap: .6rem;
+  width: clamp(13rem, 24vw, 21rem);
+  min-height: 0;
+  padding: .75rem;
+  border-inline-end: 1px solid #e0e3d9;
+  background: #fbfcf8;
+  z-index: 41;
+}
+
+#chat-panel form, .chat-composer, .chat-controls {
+  display: flex;
+  gap: .35rem;
+  align-items: flex-start;
+}
+
+#chat-panel button, .chat-composer button {
+  border: 1px solid #d9d9cf;
+  border-radius: .4rem;
+  padding: .4rem .55rem;
+  background: #fff;
+  color: #293d34;
+  font: inherit;
+  font-size: .75rem;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+#chat-panel input, .chat-composer textarea {
+  min-width: 0;
+  flex: 1;
+  border: 1px solid #d2d9cf;
+  border-radius: .4rem;
+  background: white;
+  color: #242721;
+  padding: .4rem;
+  font: inherit;
+  font-size: .82rem;
+}
+
+#chat-panel button:hover, .chat-composer button:hover { background: #eff3ec; }
+
+#chat-list, .transcript {
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  list-style: none;
+}
+
+#chat-list { max-height: 27vh; }
+
+#chat-list li {
+  display: flex;
+  align-items: center;
+  gap: .25rem;
+  padding: .13rem 0;
+}
+
+#chat-panel .chat-link {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-align: start;
+  text-overflow: ellipsis;
+}
+
+#chat-panel [aria-current="true"] {
+  border-color: #a4baa8;
+  background: #e9f1e8;
+}
+
+#current-chat {
+  display: grid;
+  min-width: 0;
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
+  gap: .55rem;
+  min-height: 0;
+}
+
+#current-chat h2 {
+  margin: .2rem 0 0;
+  font-size: .96rem;
+  overflow-wrap: anywhere;
+}
+
+.chat-controls { justify-content: space-between; align-items: center; }
+.provider-status { margin: 0; color: #596559; font-size: .73rem; }
+.transcript li { margin: .28rem 0; padding: .35rem .55rem; background: #edf3e9; border-radius: .38rem; }
+.transcript li[data-role="assistant"] { background: #f2f2f2; }
+.author { color: #415749; font-size: .69rem; font-weight: 650; }
+.transcript p { margin: .14rem 0 0; font-size: .81rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+.chat-composer textarea { resize: vertical; }
+
+.chat-card { width: 305px; z-index: 2; }
+.chat-card .chat-body { display: grid; gap: .45rem; padding: .45rem; }
+.chat-card .transcript { max-height: 125px; min-height: 35px; }
+
+.visually-hidden {
+  position: absolute;
+  clip-path: inset(50%);
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+@media (max-width: 660px) {
+  .workspace { position: relative; }
+  #chat-panel {
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: min(19rem, 85vw);
+    box-shadow: .3rem 0 1rem #253f3533;
+  }
+}

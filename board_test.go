@@ -2,18 +2,20 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 )
 
-const boardEdit = `{"version":1,"revision":0,"drawing":{"document":{"store":{"shape:1":{"id":"shape:1","type":"shape"}}}}}`
+const boardEdit = `{"version":2,"revision":0,"drawing":{"document":{"store":{"shape:1":{"id":"shape:1","typeName":"shape","type":"draw","x":0,"y":0,"rot":0,"z":1,"props":{}}}}},"objects":{},"views":{},"chats":{}}`
 
 func TestConcurrentSavesAndReload(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "data", "board.json")
-	board, err := openBoard(path)
+	board, err := openBoard(path, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -34,7 +36,7 @@ func TestConcurrentSavesAndReload(t *testing.T) {
 		t.Fatalf("concurrent results: %v", count)
 	}
 
-	reopened, err := openBoard(path)
+	reopened, err := openBoard(path, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -45,7 +47,7 @@ func TestConcurrentSavesAndReload(t *testing.T) {
 		t.Fatal(err)
 	}
 	if response.Code != http.StatusOK || state.Revision == nil || *state.Revision != 1 ||
-		!strings.Contains(string(state.Drawing), `"shape:1"`) {
+		state.Drawing.Document.Store["shape:1"] == nil {
 		t.Fatalf("GET after reopen: %d %s", response.Code, response.Body.String())
 	}
 }
@@ -85,4 +87,67 @@ func TestLocalOnly(t *testing.T) {
 				tt.method, tt.host, tt.origin, tt.header, tt.value, response.Code, tt.want)
 		}
 	}
+}
+
+func TestArchiveMigrationAndRecovery(t *testing.T) {
+	base := t.TempDir()
+	legacyPath := filepath.Join(base, "board.json")
+	path := filepath.Join(base, "board.mindplane")
+	legacy := `{"version":1,"revision":0,"drawing":{"document":{"store":{}}}}`
+	if err := os.WriteFile(legacyPath, []byte(legacy), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	board, err := openBoard(path, legacyPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if board.state.Version != boardVersion || *board.state.Revision != 0 || board.state.Objects == nil {
+		t.Fatalf("unexpected migrated state: %+v", board.state)
+	}
+
+	const first = `{"version":2,"revision":0,"drawing":{"document":{"store":{
+		"asset:1":{"id":"asset:1","typeName":"asset","src":"data:image/png;base64,AA==","w":1,"h":1},
+		"shape:1":{"id":"shape:1","typeName":"shape","type":"image","x":0,"y":0,"rot":0,"z":1,"props":{"assetId":"asset:1"}}
+	}}},"objects":{"mermaid:1":{"id":"mermaid:1","type":"mermaid","title":"Chart","x":4,"y":8,"source":"flowchart LR\nA --> B"}},
+	"views":{"view:1":{"id":"view:1","chatId":"chat:1","x":2,"y":3}},
+	"chats":{"chat:1":{"id":"chat:1","title":"Chat","messages":[{"role":"user","text":"Hello"}]}}}`
+	if status := saveBoardForTest(board, first); status != http.StatusOK {
+		t.Fatalf("initial archive save: %d", status)
+	}
+
+	response := httptest.NewRecorder()
+	board.download(response, httptest.NewRequest(http.MethodGet, "/api/board/archive", nil))
+	portable, err := decodeArchive(response.Body.Bytes())
+	if err != nil || response.Code != http.StatusOK {
+		t.Fatalf("download: %d %v", response.Code, err)
+	}
+	if portable.Chats["chat:1"].Messages[0].Text != "Hello" || portable.Views["view:1"].ChatID != "chat:1" ||
+		portable.Objects["mermaid:1"].X != 4 || portable.Drawing.Document.Store["asset:1"] == nil {
+		t.Fatalf("download lost content: %+v", portable)
+	}
+	if status := saveBoardForTest(board, strings.Replace(first, `"revision":0`, `"revision":1`, 1)); status != http.StatusOK {
+		t.Fatalf("second archive save: %d", status)
+	}
+	if err := os.WriteFile(path, []byte("interrupted write"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	recovered, err := openBoard(path, legacyPath)
+	if err != nil || *recovered.state.Revision != 1 {
+		t.Fatalf("previous revision was not restored: %v", err)
+	}
+
+	if err := os.WriteFile(path, []byte(`{"version":99}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := openBoard(path, legacyPath); !errors.Is(err, errBoardVersion) {
+		t.Fatalf("newer board was not protected from fallback: %v", err)
+	}
+}
+
+func saveBoardForTest(board *boardStore, content string) int {
+	response := httptest.NewRecorder()
+	request := httptest.NewRequest(http.MethodPut, "/api/board", strings.NewReader(content))
+	request.Header.Set("Content-Type", "application/json")
+	board.ServeHTTP(response, request)
+	return response.Code
 }
