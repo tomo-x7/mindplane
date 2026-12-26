@@ -14,6 +14,7 @@ import { setupProviders } from './owner/providers.js'
 import { setupReleases } from './owner/releases.js'
 import { guestSession, setupGuestChats, showGuestMode } from './share/guest.js'
 import { setupSharing } from './share/owner.js'
+import { nativeGuestSession, setupJoinAI, watchNativeGuest } from './share/join-ai.js'
 
 const status = document.querySelector('#status')
 const retry = document.querySelector('#retry')
@@ -26,7 +27,7 @@ function showStatus(message, state, retryAction) {
 }
 
 async function openBoard(guest) {
-  const endpoint = guest ? '/api/guest/board' : '/api/board'
+  const endpoint = guest?.prefix ? `${guest.prefix}/api/board` : guest ? '/api/guest/board' : '/api/board'
   function readBoard() {
     if (guest?.peer?.active) return guest.peer.request('board')
     if (guest?.relay) return Promise.reject(new Error('WebRTC 接続が終了しました'))
@@ -42,7 +43,7 @@ async function openBoard(guest) {
   const viewer = guest?.role === 'viewer'
   showStatus('ボードを読み込み中', 'pending')
   let initial
-  const loadingProvider = guest ? Promise.resolve({ enabled: false }) : loadProvider()
+  const loadingProvider = guest && !guest.prefix ? Promise.resolve({ enabled: false }) : loadProvider(guest?.prefix)
   try {
     const response = await readBoard()
     if (!response.ok) throw new Error('Could not load board')
@@ -69,7 +70,7 @@ async function openBoard(guest) {
   let toolRevision = 0
   let toolChange
   let remoteKind
-  let syncGuestChats
+  let syncChats
   const undo = document.querySelector('#undo-ai-edit')
   let changes = 0
   let savedChanges = 0
@@ -169,11 +170,8 @@ async function openBoard(guest) {
       syncCharts()
       syncFrames()
       context.scheduleRefresh()
-      if (guest) {
-        initial.chats = remote.chats
-        initial.views = remote.views
-        syncGuestChats()
-      } else {
+      syncChats()
+      if (!guest) {
         const state = document.querySelector('#ai-board-status')
         state.textContent = remoteKind === 'guest' ? 'ゲスト編集を反映しました' :
           (toolChange?.undo ? 'AI 編集を反映しました' : 'AI 編集を元に戻しました')
@@ -219,7 +217,7 @@ async function openBoard(guest) {
   const provider = await loadingProvider
   if (guest) {
     showGuestMode(guest)
-    syncGuestChats = setupGuestChats(initial, cards, context, guest)
+    syncChats = setupGuestChats(initial, cards, context, guest, provider, flush)
     function watchHTTPS() {
       const guestEvents = new EventSource('/api/guest/events')
       guestEvents.addEventListener('message', (event) => receiveRevision(Number(event.data), 'guest'))
@@ -235,7 +233,16 @@ async function openBoard(guest) {
         }
       })
     }
-    if (guest.peer?.active) {
+    if (guest.prefix) {
+      watchNativeGuest(guest, (incoming) => receiveRevision(incoming, 'guest'), () => {
+        editor.setReadonly(true)
+        showStatus('ゲスト参加が終了しました', 'error', () => location.assign('/'))
+      }, (connected) => {
+        editor.setReadonly(!connected)
+        const label = document.querySelector('#guest-status')
+        label.textContent = connected ? '自分の AI で参加中 · 会話はホストに保存' : 'ホストへの再接続を待っています'
+      })
+    } else if (guest.peer?.active) {
       guest.peer.subscribe((revision) => receiveRevision(revision, 'guest'))
       guest.peer.onClose(() => {
         if (guest.relay) {
@@ -249,8 +256,9 @@ async function openBoard(guest) {
       watchHTTPS()
     }
   } else {
-    setupChats(initial.chats, initial.views, cards, context, changed, flush, provider)
+    syncChats = setupChats(initial.chats, initial.views, cards, context, changed, flush, provider)
     setupSharing((incoming) => receiveRevision(incoming, 'guest'))
+    setupJoinAI(flush)
     setupProviders(flush)
     setupReleases(flush)
   }
@@ -262,7 +270,7 @@ async function openBoard(guest) {
       syncToolEdit()
     }
   }
-  if (provider.boardTools) {
+  if (!guest && provider.boardTools) {
     const captured = new Set()
     async function sendCapture(ticket) {
       if (captured.has(ticket.id)) return
@@ -328,12 +336,14 @@ async function openBoard(guest) {
 }
 
 async function start() {
+  const invited = new URL(location.href).searchParams.get('my-ai')
   try {
-    const guest = await guestSession()
+    if (invited) await authenticateOwner()
+    const guest = invited ? await nativeGuestSession(invited) : await guestSession()
     if (!guest) await authenticateOwner()
     await openBoard(guest)
   } catch (error) {
-    showStatus(error.message || '接続できませんでした', 'error', start)
+    showStatus(error.message || '接続できませんでした', 'error', invited ? () => location.assign('/') : start)
   }
 }
 

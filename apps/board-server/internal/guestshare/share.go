@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"mime"
 	"net/http"
 	"sync"
@@ -22,16 +23,17 @@ const (
 	maxInvitations = 32
 )
 
-type invitation struct {
+type Invitation struct {
 	ID              string    `json:"id"`
 	Role            string    `json:"role"`
 	ShareDiscussion bool      `json:"shareDiscussion"`
+	AllowAI         bool      `json:"allowAI,omitempty"`
 	Expires         time.Time `json:"expires"`
 	Joined          bool      `json:"joined"`
 }
 
 type grant struct {
-	info    invitation
+	info    Invitation
 	token   [32]byte
 	cleanup func()
 }
@@ -53,18 +55,21 @@ type session struct {
 // Share grants short-lived access to the current host board through direct
 // HTTP(S). Credentials are separate from Owner authentication and board data.
 type Share struct {
-	board    *board.Store
-	secure   bool
-	mu       sync.Mutex
-	invites  map[string]*grant
-	sessions map[[32]byte]*session
-	done     chan struct{}
-	relay    RelayIssuer
+	board       *board.Store
+	secure      bool
+	mu          sync.Mutex
+	invites     map[string]*grant
+	sessions    map[[32]byte]*session
+	done        chan struct{}
+	relay       RelayIssuer
+	chatUpdates func(string)
 }
 
 func New(store *board.Store, secure bool) *Share {
-	return &Share{board: store, secure: secure, invites: make(map[string]*grant), sessions: make(map[[32]byte]*session), done: make(chan struct{})}
+	return &Share{board: store, secure: secure, invites: make(map[string]*grant), sessions: make(map[[32]byte]*session), done: make(chan struct{}), chatUpdates: func(string) {}}
 }
+
+func (share *Share) OnChatUpdate(fn func(string)) { share.chatUpdates = fn }
 
 func (share *Share) RegisterOwner(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/share/invitations", share.list)
@@ -78,7 +83,10 @@ func (share *Share) GuestHandler() http.Handler {
 	mux.HandleFunc("POST /api/guest/join", share.join)
 	mux.HandleFunc("GET /api/guest/session", share.info)
 	mux.HandleFunc("GET /api/guest/board", share.read)
+	mux.HandleFunc("GET /api/guest/revision", share.revision)
 	mux.HandleFunc("PUT /api/guest/board", share.save)
+	mux.HandleFunc("POST /api/guest/chat", share.chat)
+	mux.HandleFunc("POST /api/guest/tools", share.tools)
 	mux.HandleFunc("GET /api/guest/events", share.guestEvents)
 	mux.HandleFunc("DELETE /api/guest/session", share.leave)
 	return mux
@@ -95,12 +103,17 @@ func (share *Share) create(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Role            string `json:"role"`
 		ShareDiscussion bool   `json:"shareDiscussion"`
+		AllowAI         bool   `json:"allowAI"`
 	}
 	if !readRequest(w, r, &in) {
 		return
 	}
 	if in.Role != "viewer" && in.Role != "editor" {
 		http.Error(w, "expected viewer or editor role", http.StatusBadRequest)
+		return
+	}
+	if in.AllowAI && in.Role != "editor" {
+		http.Error(w, "guest AI requires an editor invitation", http.StatusBadRequest)
 		return
 	}
 
@@ -112,7 +125,7 @@ func (share *Share) create(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invitation limit reached", http.StatusConflict)
 		return
 	}
-	info := invitation{ID: rand.Text(), Role: in.Role, ShareDiscussion: in.ShareDiscussion, Expires: time.Now().Add(inviteLife)}
+	info := Invitation{ID: rand.Text(), Role: in.Role, ShareDiscussion: in.ShareDiscussion, AllowAI: in.AllowAI, Expires: time.Now().Add(inviteLife)}
 	issued := &grant{info: info, token: sha256.Sum256([]byte(token))}
 	share.invites[info.ID] = issued
 	share.mu.Unlock()
@@ -139,7 +152,7 @@ func (share *Share) create(w http.ResponseWriter, r *http.Request) {
 		signal = &relay
 	}
 	respond(w, http.StatusCreated, struct {
-		invitation
+		Invitation
 		Token string           `json:"token"`
 		Relay *RelayInvitation `json:"relay,omitempty"`
 	}{info, token, signal})
@@ -150,7 +163,7 @@ func (share *Share) UseRelay(issuer RelayIssuer) { share.relay = issuer }
 func (share *Share) list(w http.ResponseWriter, r *http.Request) {
 	share.mu.Lock()
 	share.purgeLocked()
-	result := make([]invitation, 0, len(share.invites))
+	result := make([]Invitation, 0, len(share.invites))
 	for _, grant := range share.invites {
 		result = append(result, grant.info)
 	}
@@ -161,11 +174,12 @@ func (share *Share) list(w http.ResponseWriter, r *http.Request) {
 func (share *Share) join(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Token string `json:"token"`
+		Mode  string `json:"mode"`
 	}
 	if !readRequest(w, r, &in) {
 		return
 	}
-	peer, ok := share.PeerJoin(in.Token, "")
+	peer, ok := share.PeerJoinMode(in.Token, "", in.Mode)
 	if !ok {
 		http.Error(w, "invitation is unavailable", http.StatusUnauthorized)
 		return
@@ -191,7 +205,7 @@ func (share *Share) authorizeLocked(r *http.Request) (*session, [32]byte) {
 func (share *Share) info(w http.ResponseWriter, r *http.Request) {
 	share.mu.Lock()
 	active, _ := share.authorizeLocked(r)
-	var info invitation
+	var info Invitation
 	if active != nil {
 		info = active.grant.info
 	}
@@ -211,9 +225,18 @@ func (share *Share) read(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "guest session required", http.StatusUnauthorized)
 		return
 	}
-	state := share.board.GuestBoard(active.grant.info.ShareDiscussion)
+	state := share.board.GuestBoard(active.grant.info.ShareDiscussion, active.grant.info.ID)
 	share.mu.Unlock()
 	respond(w, http.StatusOK, state)
+}
+
+func (share *Share) revision(w http.ResponseWriter, r *http.Request) {
+	if _, ok := share.PeerGuest(r); !ok {
+		http.Error(w, "guest session required", http.StatusUnauthorized)
+		return
+	}
+	rev, _ := share.board.WatchCanvas()
+	respond(w, http.StatusOK, map[string]uint64{"revision": rev})
 }
 
 func (share *Share) save(w http.ResponseWriter, r *http.Request) {
@@ -315,6 +338,15 @@ func (share *Share) dropLocked(id string) {
 			delete(share.sessions, hash)
 		}
 	}
+	if grant != nil && grant.info.AllowAI && grant.info.Joined {
+		if changed, err := share.board.EndGuestChats(id); err == nil {
+			for _, chat := range changed {
+				share.chatUpdates(chat)
+			}
+		} else {
+			log.Printf("end guest chats: %v", err)
+		}
+	}
 }
 
 func (share *Share) ownerEvents(w http.ResponseWriter, r *http.Request) {
@@ -386,12 +418,16 @@ func stream(w http.ResponseWriter, r *http.Request, ended <-chan struct{}, watch
 }
 
 func readRequest(w http.ResponseWriter, r *http.Request, to any) bool {
+	return readLimited(w, r, to, 4096)
+}
+
+func readLimited(w http.ResponseWriter, r *http.Request, to any, limit int64) bool {
 	media, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	if err != nil || media != "application/json" {
 		http.Error(w, "expected application/json", http.StatusUnsupportedMediaType)
 		return false
 	}
-	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, limit))
 	decoder.DisallowUnknownFields()
 	if decoder.Decode(to) != nil {
 		http.Error(w, "invalid request", http.StatusBadRequest)
@@ -417,7 +453,7 @@ type PeerGuest struct {
 	Cookie  *http.Cookie
 	Done    <-chan struct{}
 	Expires time.Time
-	Info    any
+	Info    Invitation
 }
 
 func (share *Share) PeerGuest(r *http.Request) (PeerGuest, bool) {
@@ -446,7 +482,14 @@ func (share *Share) Close() {
 }
 
 func (share *Share) PeerJoin(raw, invitationID string) (PeerGuest, bool) {
+	return share.PeerJoinMode(raw, invitationID, "")
+}
+
+func (share *Share) PeerJoinMode(raw, invitationID, mode string) (PeerGuest, bool) {
 	if len(raw) < 32 || len(raw) > 128 {
+		return PeerGuest{}, false
+	}
+	if mode != "" && mode != "own-ai" {
 		return PeerGuest{}, false
 	}
 	digest := sha256.Sum256([]byte(raw))
@@ -456,6 +499,9 @@ func (share *Share) PeerJoin(raw, invitationID string) (PeerGuest, bool) {
 	for id, grant := range share.invites {
 		if (invitationID != "" && id != invitationID) || grant.info.Joined || grant.token != digest {
 			continue
+		}
+		if mode == "own-ai" && !grant.info.AllowAI {
+			return PeerGuest{}, false
 		}
 		grant.info.Joined = true
 		grant.info.Expires = time.Now().Add(sessionLife)

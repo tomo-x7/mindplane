@@ -165,8 +165,12 @@ func (board *Store) save(w http.ResponseWriter, r *http.Request) {
 	// from the chat API and may have arrived since this browser last read it.
 	for id, chat := range next.Chats {
 		chat.LastTurn = nil
+		chat.GuestOwner = ""
 		if current, ok := board.state.Chats[id]; ok {
 			chat.Messages, chat.LastTurn = current.Messages, current.LastTurn
+			if current.GuestOwner != "" {
+				chat = current
+			}
 		}
 		next.Chats[id] = chat
 	}

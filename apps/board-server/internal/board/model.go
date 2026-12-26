@@ -72,6 +72,7 @@ type boardChat struct {
 	SourceChat string             `json:"sourceChatId,omitempty"`
 	References []contextReference `json:"references,omitempty"`
 	LastTurn   *Turn              `json:"lastTurn,omitempty"`
+	GuestOwner string             `json:"guestOwner,omitempty"`
 }
 
 type contextReference struct {

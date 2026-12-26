@@ -17,7 +17,7 @@ type GuestBoard struct {
 	Memory   string                 `json:"memory,omitempty"`
 }
 
-func (board *Store) GuestBoard(shareDiscussion bool) GuestBoard {
+func (board *Store) GuestBoard(shareDiscussion bool, owner string) GuestBoard {
 	board.mu.Lock()
 	defer board.mu.Unlock()
 	state := board.state
@@ -26,10 +26,17 @@ func (board *Store) GuestBoard(shareDiscussion bool) GuestBoard {
 		Views: make(map[string]chatView), Chats: make(map[string]boardChat),
 	}
 	if shareDiscussion {
-		view.Views, view.Memory = state.Views, state.Memory
-		for id, chat := range state.Chats {
+		view.Memory = state.Memory
+	}
+	for id, chat := range state.Chats {
+		if shareDiscussion || (owner != "" && chat.GuestOwner == owner) {
 			chat.References, chat.LastTurn = nil, nil
 			view.Chats[id] = chat
+		}
+	}
+	for id, card := range state.Views {
+		if _, visible := view.Chats[card.ChatID]; visible {
+			view.Views[id] = card
 		}
 	}
 	return view
@@ -60,12 +67,16 @@ func (board *Store) SaveGuest(data []byte) (uint64, error) {
 	if err := board.commit(next); err != nil {
 		return 0, err
 	}
+	board.signalGuestEdit(revision)
+	return revision, nil
+}
+
+func (board *Store) signalGuestEdit(revision uint64) {
 	board.guestRevision = revision
 	if board.guestChanged != nil {
 		close(board.guestChanged)
 		board.guestChanged = nil
 	}
-	return revision, nil
 }
 
 // WatchCanvas reports the current revision and a signal for the next change.

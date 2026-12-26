@@ -22,6 +22,8 @@ var (
 	ErrChatNotFound  = errors.New("chat not found")
 	ErrTurnNotFound  = errors.New("turn not found")
 	ErrBoardTooLarge = errors.New("board exceeds size limit")
+	ErrChatReadOnly  = errors.New("chat belongs to another participant")
+	ErrTurnActive    = errors.New("chat has an active turn")
 )
 
 // Turn is the durable status of the last submission to a chat.
@@ -67,16 +69,33 @@ func (board *Store) Chat(id string) (ChatState, error) {
 // BeginTurn saves the user's entry before a provider starts. Repeating the
 // same submission ID is safe, even after the original turn has finished.
 func (board *Store) BeginTurn(chatID, turnID, text string, run bool) (prompt string, added bool, err error) {
+	return board.beginTurn(chatID, turnID, text, run, "", true)
+}
+
+func (board *Store) beginTurn(chatID, turnID, text string, run bool, owner string, discussion bool) (string, bool, error) {
 	board.mu.Lock()
 	defer board.mu.Unlock()
 	chat, found := board.state.Chats[chatID]
 	if !found {
 		return "", false, ErrChatNotFound
 	}
+	if chat.GuestOwner != owner {
+		return "", false, ErrChatReadOnly
+	}
 	for _, message := range chat.Messages {
 		if message.ID == turnID {
+			if owner != "" && chat.LastTurn != nil && chat.LastTurn.ID == turnID && chat.LastTurn.Status == TurnRunning && message.Text == text {
+				context := board.state
+				if !discussion {
+					context.Memory = ""
+				}
+				return providerPrompt(context, chat, text), true, nil
+			}
 			return "", false, nil
 		}
+	}
+	if owner != "" && chat.LastTurn != nil && chat.LastTurn.Status == TurnRunning {
+		return "", false, ErrTurnActive
 	}
 
 	status := TurnRecorded
@@ -92,18 +111,31 @@ func (board *Store) BeginTurn(chatID, turnID, text string, run bool) (prompt str
 		return "", false, err
 	}
 	if run {
-		prompt = providerPrompt(next, chat, text)
+		if !discussion {
+			next.Memory = ""
+		}
+		return providerPrompt(next, chat, text), true, nil
 	}
-	return prompt, true, nil
+	return "", true, nil
 }
 
 // FinishTurn saves the response and terminal status in one board transaction.
 func (board *Store) FinishTurn(chatID, turnID, status, text string) error {
+	return board.finishTurn(chatID, turnID, status, text, "")
+}
+
+func (board *Store) finishTurn(chatID, turnID, status, text, owner string) error {
 	board.mu.Lock()
 	defer board.mu.Unlock()
 	chat, found := board.state.Chats[chatID]
 	if !found {
 		return ErrChatNotFound
+	}
+	if chat.GuestOwner != owner {
+		return ErrChatReadOnly
+	}
+	if owner != "" && chat.LastTurn != nil && chat.LastTurn.ID == turnID && chat.LastTurn.Status == status {
+		return nil
 	}
 	if chat.LastTurn == nil || chat.LastTurn.ID != turnID || chat.LastTurn.Status != TurnRunning {
 		return ErrTurnNotFound

@@ -1,9 +1,13 @@
 import { connectPeer } from './peer.js'
+import { chooseGuestMode } from './join-ai.js'
+import { composer, transcript } from '../chat/chats.js'
+import { connectChats } from '../chat/connection.js'
 
 export async function guestSession() {
   const url = new URL(location.href)
   const fragment = new URLSearchParams(url.hash.slice(1))
   const token = fragment.get('join')
+  if (token && fragment.get('ai') === '1') await chooseGuestMode(url)
   if (fragment.has('signal') || url.searchParams.get('guest') === 'relay') {
     return relayedSession(url, fragment, token)
   }
@@ -68,96 +72,210 @@ async function relayedSession(url, fragment, token) {
   }
 }
 
-export function setupGuestChats(board, cards, context, session) {
+export function setupGuestChats(board, cards, context, session, provider, flush) {
   const sidebar = document.querySelector('#chat-panel')
   const toggle = document.querySelector('#toggle-chats')
   const list = document.querySelector('#chat-list')
   const current = document.querySelector('#current-chat')
-  const gallery = new Set()
+  const form = document.querySelector('#new-chat-form')
+  const titleInput = document.querySelector('#new-chat-title')
+  const notice = document.createElement('p')
+  notice.setAttribute('role', 'alert')
+  notice.className = 'chat-error'
+  notice.hidden = true
+  form.after(notice)
+  const gallery = new Map()
+  const runs = new Map()
   let selected
+  let selectedView
 
-  document.querySelector('#new-chat-form').hidden = true
-  toggle.hidden = !session.shareDiscussion
-  toggle.addEventListener('click', () => {
-    sidebar.hidden = !sidebar.hidden
-    toggle.setAttribute('aria-expanded', String(!sidebar.hidden))
+  function writable(chat) {
+    return session.prefix && chat.guestOwner === session.id
+  }
+
+  function error(text) {
+    notice.textContent = text
+    notice.hidden = !text
+  }
+
+  function apply(id, state) {
+    const chat = board.chats[id]
+    if (!chat) return
+    chat.messages = state.messages
+    runs.set(id, state.turn)
+    if (selected === id) selectedView?.update()
+    for (const card of gallery.values()) if (card.chatId === id) card.conversation?.update()
+    context.scheduleRefresh()
     cards.scheduleLayout()
-  })
+  }
 
-  function messages(chat) {
-    const transcript = document.createElement('ol')
-    transcript.className = 'transcript'
-    transcript.setAttribute('aria-label', '会話履歴')
-    for (const message of chat.messages) {
-      const row = document.createElement('li')
-      row.dataset.role = message.role
-      const author = document.createElement('span')
-      author.className = 'author'
-      author.textContent = message.role === 'assistant' ? 'AI' : 'オーナー'
-      const content = document.createElement('p')
-      content.textContent = message.text
-      row.append(author, content)
-      transcript.append(row)
+  const connection = session.prefix && connectChats(
+    (id) => Boolean(board.chats[id] && writable(board.chats[id])),
+    () => new Set([selected, ...Array.from(gallery.values(), ({ chatId }) => chatId)].filter(Boolean)),
+    apply, session.prefix,
+  )
+
+  async function refresh(id) {
+    if (!board.chats[id]) return
+    if (writable(board.chats[id])) return connection.refresh(id)
+    const payload = { action: 'read', chat: id }
+    try {
+      const res = session.peer?.active ? await session.peer.request('chat', payload) : session.prefix ?
+        await fetch(`${session.prefix}/api/chats/${encodeURIComponent(id)}`, { cache: 'no-store' }) :
+        await fetch('/api/guest/chat', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
+        })
+      if (res.ok) apply(id, await res.json())
+    } catch {
+      // The next refresh will use the reconnected transport.
     }
-    return transcript
+  }
+
+  function button(text, click) {
+    const button = document.createElement('button')
+    button.type = 'button'
+    button.textContent = text
+    button.addEventListener('click', click)
+    return button
+  }
+
+  async function contribute(data) {
+    error('')
+    try {
+      if (!await flush()) throw new Error('ボードの変更を保存してから続けてください')
+      const res = await fetch(`${session.prefix}/api/contribution`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data),
+      })
+      if (!res.ok) throw new Error('ホストのボードに保存できませんでした')
+      if (data.action === 'create') {
+        board.chats[data.chat] ??= {
+          id: data.chat, title: data.title, guestOwner: session.id, messages: [],
+        }
+        open(data.chat)
+      }
+      return true
+    } catch (failure) {
+      error(failure.message)
+      return false
+    }
+  }
+
+  function newChat(title, source) {
+    return contribute({ action: 'create', chat: `chat:${crypto.randomUUID()}`, title, source })
+  }
+
+  function conversation(chat) {
+    const history = transcript(writable(chat) ? '自分' : chat.guestOwner ? 'ゲスト' : 'オーナー')
+    const input = writable(chat) ? composer(provider, async (id, text) => {
+      if (!await flush()) throw new Error('メッセージ送信前にボードを保存できませんでした')
+      await connection.submit(chat.id, id, text)
+    }, (id) => connection.cancel(chat.id, id), (turn, request, option) => connection.approve(chat.id, turn, request, option)) : null
+    function update() {
+      const active = runs.get(chat.id)
+      history.update(chat.messages, active?.partial)
+      input?.update(active)
+    }
+    update()
+    return { nodes: input ? [history.list, input.box] : [history.list], update }
   }
 
   function open(id) {
     selected = id
     sidebar.hidden = false
     toggle.setAttribute('aria-expanded', 'true')
+    const chat = board.chats[id]
+    const heading = document.createElement('h2')
+    heading.textContent = chat.title
+    current.replaceChildren(heading)
+    if (session.prefix) {
+      const controls = document.createElement('div')
+      controls.className = 'chat-controls'
+      controls.append(button('フォーク', () => newChat(`${chat.title.slice(0, 110)} のフォーク`, chat.id)))
+      if (writable(chat)) {
+        controls.append(button('キャンバスに配置', () => contribute({
+          action: 'place', chat: chat.id, ...cards.centered(305, 195),
+        })))
+      }
+      current.append(controls)
+    }
+    selectedView = conversation(chat)
+    current.append(...selectedView.nodes)
     update()
+    refresh(id)
   }
 
   function update() {
-    for (const id of gallery) cards.remove(id)
-    gallery.clear()
+    for (const [id, card] of gallery) {
+      const layout = board.views[id]
+      if (layout && layout.chatId === card.chatId && layout.collapsed === card.collapsed) continue
+      cards.remove(id)
+      gallery.delete(id)
+    }
     list.replaceChildren()
-    if (!session.shareDiscussion) return
     for (const chat of Object.values(board.chats)) {
       const row = document.createElement('li')
-      const link = document.createElement('button')
-      link.type = 'button'
+      const link = button(chat.title, () => open(chat.id))
       link.className = 'chat-link'
-      link.textContent = chat.title
-      link.addEventListener('click', () => open(chat.id))
       if (selected === chat.id) link.setAttribute('aria-current', 'true')
       row.append(link)
       list.append(row)
     }
-    for (const view of Object.values(board.views)) {
-      const chat = board.chats[view.chatId]
+    for (const layout of Object.values(board.views)) {
+      const chat = board.chats[layout.chatId]
       if (!chat) continue
+      const existing = gallery.get(layout.id)
+      if (existing) {
+        Object.assign(existing.layout, layout)
+        existing.conversation?.update()
+        continue
+      }
       const card = document.createElement('article')
       card.className = 'canvas-card chat-card'
       const header = document.createElement('header')
-      const title = document.createElement('button')
-      title.type = 'button'
-      title.className = 'card-title'
-      title.textContent = chat.title
-      title.addEventListener('click', () => open(chat.id))
-      header.append(title)
+      const name = button(chat.title, () => open(chat.id))
+      name.className = 'card-title'
+      header.append(name)
       card.append(header)
-      if (!view.collapsed) {
+      let contents
+      if (!layout.collapsed) {
         const body = document.createElement('div')
         body.className = 'chat-body'
-        body.append(messages(chat))
+        contents = conversation(chat)
+        body.append(...contents.nodes)
         card.append(body)
       }
-      cards.mount(view.id, card, view)
-      gallery.add(view.id)
+      cards.mount(layout.id, card, layout)
+      gallery.set(layout.id, { chatId: chat.id, collapsed: layout.collapsed, layout, conversation: contents })
     }
-    const conversation = board.chats[selected]
-    if (conversation) {
-      const title = document.createElement('h2')
-      title.textContent = conversation.title
-      current.replaceChildren(title, messages(conversation))
-    } else {
+    if (selected && !board.chats[selected]) {
+      selected = undefined
+      selectedView = undefined
       current.replaceChildren()
     }
+    selectedView?.update()
     context.scheduleRefresh()
+    cards.scheduleLayout()
   }
 
+  form.hidden = !session.prefix
+  toggle.hidden = !(session.prefix || session.shareDiscussion)
+  toggle.addEventListener('click', () => {
+    sidebar.hidden = !sidebar.hidden
+    toggle.setAttribute('aria-expanded', String(!sidebar.hidden))
+    cards.scheduleLayout()
+  })
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault()
+    const title = titleInput.value.trim()
+    if (title && await newChat(title)) titleInput.value = ''
+  })
+  if (session.shareDiscussion) {
+    setInterval(() => {
+      const visible = new Set(Array.from(gallery.values(), ({ chatId }) => chatId))
+      if (selected && !sidebar.hidden) visible.add(selected)
+      for (const id of visible) if (board.chats[id] && !writable(board.chats[id])) refresh(id)
+    }, 2500)
+  }
   update()
   return update
 }
@@ -166,8 +284,9 @@ export function showGuestMode(session) {
   const status = document.querySelector('#guest-status')
   status.hidden = false
   const role = session.role === 'editor' ? 'ゲスト編集' : 'ゲスト閲覧'
-  status.textContent = session.peer?.active ? `${role} · WebRTC` : role
+  status.textContent = session.prefix ? '自分の AI で参加中 · 会話はホストに保存' : session.peer?.active ? `${role} · WebRTC` : role
   session.peer?.onClose(() => { status.textContent = session.relay ? 'WebRTC 接続が終了しました' : `${role} · HTTPS` })
+  document.querySelector('#join-ai').hidden = true
   document.querySelector('#share-board').hidden = true
   document.querySelector('#download-board').hidden = true
   document.querySelector('#edit-memory').hidden = !session.shareDiscussion
@@ -178,14 +297,16 @@ export function showGuestMode(session) {
   document.querySelector('#leave-guest').hidden = false
   document.querySelector('#leave-guest').addEventListener('click', async () => {
     try {
-      if (session.peer?.active) await session.peer.request('leave')
+      if (session.prefix) await fetch(`${session.prefix}/api/session`, { method: 'DELETE' })
+      else if (session.peer?.active) await session.peer.request('leave')
       else if (!session.relay) await fetch('/api/guest/session', { method: 'DELETE' })
     } catch {
       // An ended peer already removed the live connection.
     } finally {
       session.peer?.close()
       const address = new URL(location.href)
-      if (session.relay) sessionStorage.removeItem(savedRelay)
+      if (session.prefix) address.searchParams.delete('my-ai')
+      else if (session.relay) sessionStorage.removeItem(savedRelay)
       else address.searchParams.delete('guest')
       location.replace(address)
     }

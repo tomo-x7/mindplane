@@ -65,6 +65,10 @@ func (board *Store) Search(query string, limit int) ToolIndex {
 	board.mu.Lock()
 	state := board.state
 	board.mu.Unlock()
+	return searchBoard(state, query, limit)
+}
+
+func searchBoard(state boardState, query string, limit int) ToolIndex {
 
 	needle := strings.ToLower(strings.TrimSpace(query))
 	items := make([]ToolItem, 0)
@@ -97,6 +101,10 @@ func (board *Store) Inspect(id string) (ToolObject, error) {
 	board.mu.Lock()
 	state := board.state
 	board.mu.Unlock()
+	return inspectBoard(state, id)
+}
+
+func inspectBoard(state boardState, id string) (ToolObject, error) {
 
 	var data []byte
 	if item, ok := state.Objects[id]; ok {
@@ -133,6 +141,17 @@ func (board *Store) Inspect(id string) (ToolObject, error) {
 }
 
 func (board *Store) ApplyTool(edit ToolEdit) (ToolChange, error) {
+	return board.applyTool(edit, false)
+}
+
+func (board *Store) ApplyGuestTool(edit ToolEdit) (ToolChange, error) {
+	if edit.Action == "memory" {
+		return ToolChange{}, ErrChatReadOnly
+	}
+	return board.applyTool(edit, true)
+}
+
+func (board *Store) applyTool(edit ToolEdit, guest bool) (ToolChange, error) {
 	board.mu.Lock()
 	defer board.mu.Unlock()
 	current := board.state
@@ -188,6 +207,9 @@ func (board *Store) ApplyTool(edit ToolEdit) (ToolChange, error) {
 		return ToolChange{}, err
 	}
 	board.toolUndo = &toolUndo{revision, current.Drawing, current.Objects, current.Memory}
+	if guest {
+		board.signalGuestEdit(revision)
+	}
 	return ToolChange{revision, id, true}, nil
 }
 

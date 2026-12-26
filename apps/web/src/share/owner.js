@@ -7,6 +7,11 @@ export function setupSharing(onRevision) {
   const list = dialog.querySelector('ul')
   const notice = dialog.querySelector('[role="alert"]')
   const copy = document.querySelector('#share-copy')
+  form.elements.role.addEventListener('change', () => {
+    const allow = form.elements.role.value === 'editor'
+    form.elements.allowAI.disabled = !allow
+    if (!allow) form.elements.allowAI.checked = false
+  })
 
   function showError(error) {
     notice.textContent = error.message
@@ -30,7 +35,7 @@ export function setupSharing(onRevision) {
         const name = document.createElement('span')
         const role = info.role === 'editor' ? '編集' : '閲覧'
         const current = info.joined ? '参加中' : '招待中'
-        name.textContent = `${role} · ${current} · ${new Date(info.expires).toLocaleTimeString()} まで`
+        name.textContent = `${role}${info.allowAI ? '・ゲスト AI を許可' : ''} · ${current} · ${new Date(info.expires).toLocaleTimeString()} まで`
         const revoke = document.createElement('button')
         revoke.type = 'button'
         revoke.textContent = '終了'
@@ -58,12 +63,13 @@ export function setupSharing(onRevision) {
     try {
       const response = await fetch('/api/share/invitations', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ role: form.elements.role.value, shareDiscussion: form.elements.discussion.checked }),
+        body: JSON.stringify({ role: form.elements.role.value, shareDiscussion: form.elements.discussion.checked, allowAI: form.elements.allowAI.checked }),
       })
       if (!response.ok) throw new Error('招待を作成できませんでした')
       const issued = await response.json()
       const url = issued.relay ? new URL(issued.relay.guestWeb) : new URL('/', location.origin)
       const fragment = new URLSearchParams({ join: issued.token })
+      if (issued.allowAI) fragment.set('ai', '1')
       if (issued.relay) {
         fragment.set('signal', issued.relay.url)
         fragment.set('room', issued.relay.room)

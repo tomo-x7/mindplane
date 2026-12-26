@@ -11,7 +11,7 @@ function button(label, onClick) {
   return element
 }
 
-function transcript() {
+export function transcript(userLabel = '自分') {
   const list = document.createElement('ol')
   list.className = 'transcript'
   list.setAttribute('aria-label', '会話履歴')
@@ -28,7 +28,7 @@ function transcript() {
       previous = []
     }
     for (const message of messages.slice(previous.length)) {
-      list.insertBefore(messageItem(message), draft.parentNode === list ? draft : null)
+      list.insertBefore(messageItem(message, true, userLabel), draft.parentNode === list ? draft : null)
     }
     previous = messages
     if (partial) {
@@ -43,12 +43,12 @@ function transcript() {
   return { list, update }
 }
 
-function messageItem(message, saved = true) {
+function messageItem(message, saved = true, userLabel = '自分') {
   const item = document.createElement('li')
   item.dataset.role = message.role
   const author = document.createElement('span')
   author.className = 'author'
-  author.textContent = message.role === 'assistant' ? 'AI' : '自分'
+  author.textContent = message.role === 'assistant' ? 'AI' : userLabel
   const text = document.createElement('p')
   text.textContent = message.text
   item.append(author, text)
@@ -59,7 +59,7 @@ function messageItem(message, saved = true) {
   return item
 }
 
-function composer(provider, send, stop, approve) {
+export function composer(provider, send, stop, approve) {
   const box = document.createElement('div')
   box.className = 'chat-input'
   const status = document.createElement('p')
@@ -246,8 +246,8 @@ export function setupChats(chats, views, cards, context, changed, flush, provide
   }
 
   function conversation(chat) {
-    const history = transcript()
-    const input = composer(provider, async (id, text) => {
+    const history = transcript(chat.guestOwner ? 'ゲスト' : '自分')
+    const input = chat.guestOwner ? null : composer(provider, async (id, text) => {
       if (!await flush()) throw new Error('メッセージ送信前にボードを保存できませんでした')
       await connection.submit(chat.id, id, text)
     }, (id) => connection.cancel(chat.id, id), (turn, request, option) => connection.approve(chat.id, turn, request, option))
@@ -255,10 +255,10 @@ export function setupChats(chats, views, cards, context, changed, flush, provide
     function update() {
       const turn = runs.get(chat.id)
       history.update(chat.messages, turn?.partial)
-      input.update(turn)
+      input?.update(turn)
     }
     update()
-    return { history: history.list, input: input.box, update }
+    return { history: history.list, input: input?.box, update }
   }
 
   function open(id, reveal = true) {
@@ -274,7 +274,10 @@ export function setupChats(chats, views, cards, context, changed, flush, provide
     controls.className = 'chat-controls'
     controls.append(fork)
     const view = conversation(chat)
-    current.replaceChildren(heading, controls, context.panel(chat), view.history, view.input)
+    current.replaceChildren(heading, controls)
+    if (!chat.guestOwner) current.append(context.panel(chat))
+    current.append(view.history)
+    if (view.input) current.append(view.input)
     sidebarView = view.update
     connection.refresh(id)
   }
@@ -306,7 +309,8 @@ export function setupChats(chats, views, cards, context, changed, flush, provide
     const body = document.createElement('div')
     body.className = 'chat-body'
     const content = conversation(chat)
-    body.append(content.history, content.input)
+    body.append(content.history)
+    if (content.input) body.append(content.input)
     card.append(header, body)
 
     function refreshCard() {
@@ -320,7 +324,7 @@ export function setupChats(chats, views, cards, context, changed, flush, provide
       cards.scheduleLayout()
     }
 
-    mounted.set(view.id, { view, update: content.update })
+    mounted.set(view.id, { view, update: content.update, refresh: refreshCard })
     cards.mount(view.id, card, view, handle, changed)
     refreshCard()
   }
@@ -358,4 +362,25 @@ export function setupChats(chats, views, cards, context, changed, flush, provide
   const first = Object.values(chats)[0]
   if (first) open(first.id, false)
   renderList()
+
+  return () => {
+    for (const id of mounted.keys()) {
+      if (Object.hasOwn(views, id)) continue
+      cards.remove(id)
+      mounted.delete(id)
+    }
+    for (const view of Object.values(views)) {
+      const card = mounted.get(view.id)
+      if (card) card.refresh()
+      else if (chats[view.chatId]) mount(view)
+    }
+    renderList()
+    if (selected && !chats[selected]) {
+      selected = undefined
+      sidebarView = undefined
+      current.replaceChildren()
+    } else {
+      sidebarView?.()
+    }
+  }
 }

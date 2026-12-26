@@ -21,16 +21,28 @@ function chatMetadata(chats) {
 }
 
 export function mergeToolEdit(base, local, remote, guest = false) {
-  // A tool changes drawing, chart/frame data or shared memory. A separate
-  // editor may also change chat metadata; the board's CAS catches that case.
-  if (!guest && (!same(base.views, remote.views) || !same(chatMetadata(base.chats), chatMetadata(remote.chats)))) return null
   const drawing = mergeRecords(base.drawing.document.store, local.drawing.document.store, remote.drawing.document.store)
   const objects = mergeRecords(base.objects, local.objects, remote.objects)
+  const views = guest ? remote.views : mergeRecords(base.views, local.views, remote.views)
+  const metadata = guest ? chatMetadata(remote.chats) : mergeRecords(chatMetadata(base.chats), chatMetadata(local.chats), chatMetadata(remote.chats))
   const memory = local.memory ?? ''
   const newMemory = remote.memory ?? ''
   const oldMemory = base.memory ?? ''
-  if (!drawing || !objects || (memory !== oldMemory && newMemory !== oldMemory && memory !== newMemory)) return null
-  return { drawing, objects, memory: memory === oldMemory ? newMemory : memory }
+  if (!drawing || !objects || !views || !metadata || (memory !== oldMemory && newMemory !== oldMemory && memory !== newMemory)) return null
+  const chats = Object.fromEntries(Object.entries(metadata).map(([id, fields]) => [id, {
+    ...fields, messages: (guest ? remote.chats[id]?.messages : local.chats[id]?.messages) ?? remote.chats[id]?.messages ?? [],
+  }]))
+  return { drawing, objects, views, chats, memory: memory === oldMemory ? newMemory : memory }
+}
+
+function syncRecords(current, next) {
+  for (const id of Object.keys(current)) {
+    if (!Object.hasOwn(next, id)) delete current[id]
+  }
+  for (const [id, record] of Object.entries(next)) {
+    if (current[id]) Object.assign(current[id], record)
+    else current[id] = record
+  }
 }
 
 export function applyToolEdit(store, target, merged) {
@@ -54,4 +66,6 @@ export function applyToolEdit(store, target, merged) {
     else target.objects[id] = record
   }
   target.memory = merged.memory
+  syncRecords(target.chats, merged.chats)
+  syncRecords(target.views, merged.views)
 }

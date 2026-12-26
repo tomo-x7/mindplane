@@ -77,7 +77,7 @@ func TestGuestRolesPreserveHostChatAndRejectStaleEdits(t *testing.T) {
 	if stale := send(guest, "PUT", "/api/guest/board", drawing, editor); stale.Code != 409 {
 		t.Fatalf("stale guest edit: %d", stale.Code)
 	}
-	if host := store.GuestBoard(true); host.Memory != "Private memory" || len(host.Chats) != 1 || len(host.Objects) != 1 {
+	if host := store.GuestBoard(true, ""); host.Memory != "Private memory" || len(host.Chats) != 1 || len(host.Objects) != 1 {
 		t.Fatalf("guest overwrote host fields: %+v", host)
 	}
 	if revoke := send(owner, "DELETE", "/api/share/invitations/"+viewID, "", nil); revoke.Code != 204 {

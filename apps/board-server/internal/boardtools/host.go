@@ -45,10 +45,17 @@ type hostState struct {
 	Captures []captureRequest  `json:"captures,omitempty"`
 }
 
+type GuestBoard interface {
+	SearchTool(context.Context, string, int) (board.ToolIndex, error)
+	InspectTool(context.Context, string) (board.ToolObject, error)
+	EditTool(context.Context, board.ToolEdit) (board.ToolChange, error)
+}
+
 // Host exposes board tools on a separate loopback listener. Each provider
 // turn receives a short-lived credential for this one board.
 type Host struct {
 	board    *board.Store
+	guest    GuestBoard
 	writable bool
 	server   *http.Server
 	address  string
@@ -63,12 +70,20 @@ type Host struct {
 }
 
 func Open(store *board.Store, writable bool) (*Host, error) {
+	return open(store, nil, writable)
+}
+
+func OpenGuest(guest GuestBoard, writable bool) (*Host, error) {
+	return open(nil, guest, writable)
+}
+
+func open(store *board.Store, guest GuestBoard, writable bool) (*Host, error) {
 	listener, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
 		return nil, err
 	}
 	host := &Host{
-		board: store, writable: writable, address: listener.Addr().String(),
+		board: store, guest: guest, writable: writable, address: listener.Addr().String(),
 		leases: make(map[string]*lease), watchers: make(map[chan struct{}]struct{}),
 		strokes: make(map[*lease]stroke), captures: make(map[string]*capture), done: make(chan struct{}),
 	}
@@ -172,6 +187,10 @@ func (host *Host) addTools(server *mcp.Server) {
 		if err := host.access(ctx); err != nil {
 			return nil, board.ToolIndex{}, err
 		}
+		if host.guest != nil {
+			out, err := host.guest.SearchTool(ctx, args.Query, args.Limit)
+			return nil, out, err
+		}
 		return nil, host.board.Search(args.Query, args.Limit), nil
 	})
 	mcp.AddTool(server, &mcp.Tool{
@@ -181,25 +200,31 @@ func (host *Host) addTools(server *mcp.Server) {
 		if err := host.access(ctx); err != nil {
 			return nil, board.ToolObject{}, err
 		}
+		if host.guest != nil {
+			out, err := host.guest.InspectTool(ctx, args.ID)
+			return nil, out, err
+		}
 		result, err := host.board.Inspect(args.ID)
 		return nil, result, err
 	})
-	mcp.AddTool(server, &mcp.Tool{
-		Name: "mindplane_point", Description: "Show a temporary laser stroke in board coordinates for up to three seconds.",
-	}, func(ctx context.Context, _ *mcp.CallToolRequest, args pointer) (*mcp.CallToolResult, result, error) {
-		err := host.point(ctx, args.Points)
-		return nil, result{err == nil}, err
-	})
-	mcp.AddTool(server, &mcp.Tool{
-		Name: "mindplane_screenshot", Description: "Capture the viewport from an open owner browser, including visible cards. Requires an open board.",
-		Annotations: readOnly,
-	}, func(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, any, error) {
-		png, err := host.screenshot(ctx)
-		if err != nil {
-			return nil, nil, err
-		}
-		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.ImageContent{Data: png, MIMEType: "image/png"}}}, nil, nil
-	})
+	if host.guest == nil {
+		mcp.AddTool(server, &mcp.Tool{
+			Name: "mindplane_point", Description: "Show a temporary laser stroke in board coordinates for up to three seconds.",
+		}, func(ctx context.Context, _ *mcp.CallToolRequest, args pointer) (*mcp.CallToolResult, result, error) {
+			err := host.point(ctx, args.Points)
+			return nil, result{err == nil}, err
+		})
+		mcp.AddTool(server, &mcp.Tool{
+			Name: "mindplane_screenshot", Description: "Capture the viewport from an open owner browser, including visible cards. Requires an open board.",
+			Annotations: readOnly,
+		}, func(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, any, error) {
+			png, err := host.screenshot(ctx)
+			if err != nil {
+				return nil, nil, err
+			}
+			return &mcp.CallToolResult{Content: []mcp.Content{&mcp.ImageContent{Data: png, MIMEType: "image/png"}}}, nil, nil
+		})
+	}
 	if host.writable {
 		mcp.AddTool(server, &mcp.Tool{
 			Name: "mindplane_edit", Description: "Apply one authorized edit at the revision from mindplane_search. Creates, moves, edits or removes an item, or replaces shared memory. Use title for frames/charts, source for Mermaid, text for notes/memory.",
@@ -208,6 +233,10 @@ func (host *Host) addTools(server *mcp.Server) {
 			defer host.mu.Unlock()
 			if _, err := accessLocked(ctx); err != nil {
 				return nil, board.ToolChange{}, err
+			}
+			if host.guest != nil {
+				change, err := host.guest.EditTool(ctx, args)
+				return nil, change, err
 			}
 			result, err := host.board.ApplyTool(args)
 			if err == nil {

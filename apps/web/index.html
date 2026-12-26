@@ -18,6 +18,7 @@
         <button id="toggle-chats" type="button" aria-controls="chat-panel" aria-expanded="false">チャット</button>
         <button id="edit-memory" type="button">共有メモリ</button>
         <button id="share-board" type="button" hidden>共有</button>
+        <button id="join-ai" type="button" hidden>自分の AI で参加</button>
         <button id="leave-guest" type="button" hidden>退出</button>
         <button id="manage-web-release" type="button" hidden>Web 更新</button>
         <button id="manage-providers" type="button" hidden>AI 設定</button>
@@ -122,6 +123,7 @@
         <label for="share-role">ゲスト権限</label>
         <select id="share-role" name="role"><option value="viewer">閲覧</option><option value="editor">描画を編集</option></select>
         <label class="share-discussion"><input type="checkbox" name="discussion"> チャットと共有メモリの閲覧を許可</label>
+        <label class="share-discussion"><input type="checkbox" name="allowAI" disabled> ゲスト自身の AI に会話と描画編集を許可。会話はこのボードに保存</label>
         <button type="submit" class="primary-button">招待リンクを作成</button>
       </form>
       <p id="share-result" hidden>
@@ -131,6 +133,29 @@
       </p>
       <ul class="device-list" aria-label="招待一覧"></ul>
       <p class="chat-error" role="alert" hidden></p>
+    </dialog>
+    <dialog id="guest-choice" aria-labelledby="guest-choice-title">
+      <h2 id="guest-choice-title">参加方法</h2>
+      <p>自分の AI を使う場合は、自分の Mindplane で「自分の AI で参加」を開き、この招待リンクを貼ってください。会話はホストのボードに保存されます。</p>
+      <label for="guest-invitation">招待リンク</label>
+      <input id="guest-invitation" readonly>
+      <div class="dialog-header">
+        <button type="button" data-copy>招待リンクをコピー</button>
+        <button type="button" data-browser>ブラウザーで参加</button>
+      </div>
+    </dialog>
+    <dialog id="join-ai-dialog" aria-labelledby="join-ai-title">
+      <form>
+        <header class="dialog-header">
+          <h2 id="join-ai-title">自分の AI で参加</h2>
+          <button type="button" data-close>閉じる</button>
+        </header>
+        <label for="join-ai-invitation">招待リンク</label>
+        <input id="join-ai-invitation" name="invitation" type="url" required autocomplete="off">
+        <p>会話はホストのボードに自動で共有・保存され、退出後も残ります。</p>
+        <p role="alert" class="chat-error" hidden></p>
+        <button type="submit" class="primary-button">参加する</button>
+      </form>
     </dialog>
     <dialog id="provider-dialog" aria-labelledby="provider-title">
       <form>

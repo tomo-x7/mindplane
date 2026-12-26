@@ -52,9 +52,15 @@ type chatState struct {
 	Sequence uint64          `json:"sequence"`
 }
 
+type Transcript interface {
+	Chat(string) (board.ChatState, error)
+	BeginTurn(chatID, turnID, text string, run bool) (string, bool, error)
+	FinishTurn(chatID, turnID, status, text string) error
+}
+
 // Service owns work that continues independently of the browser request.
 type Service struct {
-	board    *board.Store
+	board    Transcript
 	provider agent.Provider
 	grant    func() (agent.MCPConnection, func(), error)
 
@@ -67,11 +73,23 @@ type Service struct {
 	tasks    sync.WaitGroup
 }
 
-func New(store *board.Store, provider agent.Provider, grant func() (agent.MCPConnection, func(), error)) *Service {
+func New(store Transcript, provider agent.Provider, grant func() (agent.MCPConnection, func(), error)) *Service {
 	return &Service{
 		board: store, provider: provider, grant: grant, running: make(map[string]*liveTurn),
 		failed: make(map[string]turnState), watchers: make(map[chan string]struct{}), done: make(chan struct{}),
 	}
+}
+
+func (service *Service) Provider() agent.Provider {
+	service.mu.Lock()
+	defer service.mu.Unlock()
+	return service.provider
+}
+
+func (service *Service) Notify(id string) {
+	service.mu.Lock()
+	defer service.mu.Unlock()
+	service.publishLocked(id)
 }
 
 func (service *Service) SetProvider(provider agent.Provider) {

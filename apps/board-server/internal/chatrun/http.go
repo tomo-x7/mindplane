@@ -177,7 +177,9 @@ func chatError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, board.ErrChatNotFound), errors.Is(err, board.ErrTurnNotFound):
 		http.Error(w, "chat or turn not found", http.StatusNotFound)
-	case errors.Is(err, errBusy):
+	case errors.Is(err, board.ErrChatReadOnly):
+		http.Error(w, "chat belongs to another participant", http.StatusForbidden)
+	case errors.Is(err, errBusy), errors.Is(err, board.ErrTurnActive):
 		http.Error(w, "chat already has an active turn", http.StatusConflict)
 	case errors.Is(err, errCapacity):
 		http.Error(w, "maximum simultaneous turns reached", http.StatusTooManyRequests)

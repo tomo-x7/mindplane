@@ -22,6 +22,7 @@ import (
 	"github.com/tomo-x7/mindplane/apps/board-server/internal/boardtools"
 	"github.com/tomo-x7/mindplane/apps/board-server/internal/chatrun"
 	"github.com/tomo-x7/mindplane/apps/board-server/internal/guestshare"
+	"github.com/tomo-x7/mindplane/apps/board-server/internal/joinai"
 	"github.com/tomo-x7/mindplane/apps/board-server/internal/ownerauth"
 	"github.com/tomo-x7/mindplane/apps/board-server/internal/peerboard"
 	"github.com/tomo-x7/mindplane/apps/board-server/internal/webrelease"
@@ -125,11 +126,15 @@ func Run(args []string) error {
 	mux.Handle("/api/board", store)
 	mux.HandleFunc("/api/board/archive", store.Download)
 	chats.Register(mux)
+	joining := joinai.New(chats.Provider, *boardMCP || *boardWrites, *boardWrites)
+	defer joining.Close()
+	joining.Register(mux)
 	registry.Register(mux, chats.SetProvider)
 	if tools != nil {
 		tools.Register(mux)
 	}
 	share := guestshare.New(store, policy.secure)
+	share.OnChatUpdate(chats.Notify)
 	defer share.Close()
 	share.RegisterOwner(mux)
 	web.Register(mux)

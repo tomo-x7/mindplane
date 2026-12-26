@@ -263,22 +263,17 @@ func (peer *link) close() {
 }
 
 func (peer *link) read(frame []byte, queue chan<- request) bool {
-	if len(frame) < 2 || len(frame) > chunkSize+1 || frame[0] > 1 {
-		return false
-	}
 	peer.recv.Lock()
 	defer peer.recv.Unlock()
-	if peer.body.Len()+len(frame)-1 > maxMessage {
+	var message request
+	complete, err := readFrame(&peer.body, frame, &message)
+	if err != nil {
 		return false
 	}
-	peer.body.Write(frame[1:])
-	if frame[0] == 0 {
+	if !complete {
 		return true
 	}
-	var message request
-	err := json.Unmarshal(peer.body.Bytes(), &message)
-	peer.body.Reset()
-	if err != nil || message.ID == 0 {
+	if message.ID == 0 {
 		return false
 	}
 	select {
@@ -296,30 +291,9 @@ func (peer *link) write(dc *webrtc.DataChannel, message response) error {
 	}
 	peer.send.Lock()
 	defer peer.send.Unlock()
-	deadline := time.Now().Add(8 * time.Second)
-	for len(data) > 0 {
-		for dc.BufferedAmount() > 256<<10 {
-			if time.Now().After(deadline) {
-				return errors.New("peer channel is stalled")
-			}
-			select {
-			case <-peer.done:
-				return errors.New("peer channel closed")
-			case <-time.After(10 * time.Millisecond):
-			}
-		}
-		n := min(chunkSize, len(data))
-		frame := make([]byte, n+1)
-		copy(frame[1:], data[:n])
-		data = data[n:]
-		if len(data) == 0 {
-			frame[0] = 1
-		}
-		if err := dc.Send(frame); err != nil {
-			return err
-		}
-	}
-	return nil
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	defer cancel()
+	return sendFrames(ctx, dc, peer.done, data)
 }
 
 func (peer *link) serve(dc *webrtc.DataChannel, queue <-chan request) {
@@ -387,6 +361,7 @@ func (peer *link) dispatch(message request) response {
 		}
 		var credentials struct {
 			Token string `json:"token"`
+			Mode  string `json:"mode"`
 		}
 		if json.Unmarshal(message.Data, &credentials) != nil {
 			return response{ID: message.ID, Status: http.StatusBadRequest}
@@ -396,7 +371,7 @@ func (peer *link) dispatch(message request) response {
 		if message.Op == "resume" {
 			guest, ok = peer.hub.share.PeerResume(credentials.Token, peer.invitation)
 		} else {
-			guest, ok = peer.hub.share.PeerJoin(credentials.Token, peer.invitation)
+			guest, ok = peer.hub.share.PeerJoinMode(credentials.Token, peer.invitation, credentials.Mode)
 		}
 		if !ok {
 			return response{ID: message.ID, Status: http.StatusUnauthorized}
@@ -415,8 +390,14 @@ func (peer *link) dispatch(message request) response {
 		method, path = http.MethodGet, "/api/guest/session"
 	case "board":
 		method, path = http.MethodGet, "/api/guest/board"
+	case "revision":
+		method, path = http.MethodGet, "/api/guest/revision"
 	case "save":
 		method, path = http.MethodPut, "/api/guest/board"
+	case "chat":
+		method, path = http.MethodPost, "/api/guest/chat"
+	case "tools":
+		method, path = http.MethodPost, "/api/guest/tools"
 	case "leave":
 		method, path = http.MethodDelete, "/api/guest/session"
 	default:

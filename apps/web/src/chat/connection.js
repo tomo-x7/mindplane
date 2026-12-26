@@ -1,8 +1,6 @@
-const root = '/api/chats'
-
-export async function loadProvider() {
+export async function loadProvider(prefix = '') {
   try {
-    const response = await fetch('/api/ai', { cache: 'no-store' })
+    const response = await fetch(`${prefix}/api/ai`, { cache: 'no-store' })
     if (response.ok) return await response.json()
   } catch {
     // The board can still be opened when the capability request fails.
@@ -10,7 +8,8 @@ export async function loadProvider() {
   return { enabled: false, cancel: false }
 }
 
-export function connectChats(hasChat, visibleChats, applyState) {
+export function connectChats(hasChat, visibleChats, applyState, prefix = '') {
+  const root = `${prefix}/api/chats`
   const versions = new Map()
   const refreshes = new Map()
   let generation = 0
@@ -44,7 +43,7 @@ export function connectChats(hasChat, visibleChats, applyState) {
     }
   }
 
-  const events = new EventSource('/api/chat-events')
+  const events = new EventSource(`${prefix}/api/chat-events`)
   events.addEventListener('open', () => {
     generation++
     versions.clear()
