@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"unicode/utf8"
 )
 
 func (provider *stdioProvider) acp(ctx context.Context, conn *rpc, dir, prompt string, tools *MCPConnection, emit func(string) error) error {
@@ -12,7 +13,35 @@ func (provider *stdioProvider) acp(ctx context.Context, conn *rpc, dir, prompt s
 	sessionID := ""
 	handle := func(msg rpcMessage) error {
 		if msg.Method == "session/request_permission" {
-			return conn.reject(ctx, msg, map[string]any{"outcome": map[string]string{"outcome": "cancelled"}})
+			var request struct {
+				SessionID string             `json:"sessionId"`
+				Options   []PermissionOption `json:"options"`
+				Tool      struct {
+					Title string          `json:"title"`
+					Raw   json.RawMessage `json:"rawInput"`
+				} `json:"toolCall"`
+			}
+			outcome := map[string]string{"outcome": "cancelled"}
+			if provider.Approve && json.Unmarshal(msg.Params, &request) == nil && sessionID != "" && sessionID == request.SessionID {
+				permission := Permission{Title: clip(request.Tool.Title, 300), Details: clip(string(request.Tool.Raw), 2400)}
+				for _, option := range request.Options {
+					if option.Kind == "allow_once" && len(request.Tool.Raw) > 2400 {
+						continue
+					}
+					if option.ID != "" && (option.Kind == "allow_once" || option.Kind == "reject_once") && len(permission.Options) < 12 {
+						option.Name = clip(option.Name, 100)
+						permission.Options = append(permission.Options, option)
+					}
+				}
+				selection := askApproval(ctx, permission)
+				for _, option := range permission.Options {
+					if selection == option.ID {
+						outcome = map[string]string{"outcome": "selected", "optionId": selection}
+						break
+					}
+				}
+			}
+			return conn.reject(ctx, msg, map[string]any{"outcome": outcome})
 		}
 		if msg.Method == "session/update" {
 			var update struct {
@@ -92,4 +121,14 @@ func (provider *stdioProvider) acp(ctx context.Context, conn *rpc, dir, prompt s
 	default:
 		return fmt.Errorf("ACP prompt terminated (%s)", result.StopReason)
 	}
+}
+
+func clip(value string, limit int) string {
+	if len(value) <= limit {
+		return value
+	}
+	for limit > 0 && !utf8.RuneStart(value[limit]) {
+		limit--
+	}
+	return value[:limit] + "…"
 }

@@ -1,4 +1,5 @@
 import { connectChats } from './connection.js'
+import { dictationButton, playbackButton, stopDictation } from './voice.js'
 
 const chatTransfer = 'application/x-mindplane-chat'
 
@@ -15,7 +16,7 @@ function transcript() {
   list.className = 'transcript'
   list.setAttribute('aria-label', '会話履歴')
   let previous = []
-  const draft = messageItem({ role: 'assistant', text: '' })
+  const draft = messageItem({ role: 'assistant', text: '' }, false)
   draft.classList.add('streaming-message')
 
   function update(messages, partial) {
@@ -42,7 +43,7 @@ function transcript() {
   return { list, update }
 }
 
-function messageItem(message) {
+function messageItem(message, saved = true) {
   const item = document.createElement('li')
   item.dataset.role = message.role
   const author = document.createElement('span')
@@ -51,10 +52,14 @@ function messageItem(message) {
   const text = document.createElement('p')
   text.textContent = message.text
   item.append(author, text)
+  if (saved && message.role === 'assistant') {
+    const play = playbackButton(message.text)
+    if (play) item.append(play)
+  }
   return item
 }
 
-function composer(provider, send, stop) {
+function composer(provider, send, stop, approve) {
   const box = document.createElement('div')
   box.className = 'chat-input'
   const status = document.createElement('p')
@@ -89,12 +94,18 @@ function composer(provider, send, stop) {
   failure.setAttribute('role', 'alert')
   failure.hidden = true
   form.append(input, submit, cancel)
-  box.append(status, form, failure)
+  const voice = dictationButton(input, failure)
+  if (voice) form.append(voice)
+  const approvals = document.createElement('section')
+  approvals.className = 'chat-approval'
+  approvals.hidden = true
+  box.append(status, approvals, form, failure)
 
   let pending = false
   let stopping = false
   let running
   let unconfirmed
+  let visibleApproval
 
   function update(turn) {
     const active = turn?.status === 'running'
@@ -110,7 +121,35 @@ function composer(provider, send, stop) {
       failed: 'AI の応答を取得できませんでした',
     }
     const problems = { save_failed: 'AI の応答を保存できませんでした', login_required: 'AI プロバイダーの認証を更新してください' }
-    status.textContent = problems[turn?.problem] ?? states[turn?.status] ?? (provider.enabled ? `${provider.name} 接続` : 'AI 未接続')
+    status.textContent = turn?.approval ? 'オーナーの承認待ち' :
+      (problems[turn?.problem] ?? states[turn?.status] ?? (provider.enabled ? `${provider.name} 接続` : 'AI 未接続'))
+    if (turn?.approval?.id !== visibleApproval) {
+      visibleApproval = turn?.approval?.id
+      approvals.replaceChildren()
+      approvals.hidden = !turn?.approval
+      if (turn?.approval) {
+        const title = document.createElement('p')
+        title.textContent = turn.approval.title || 'プロバイダーからの許可要求'
+        approvals.append(title)
+        if (turn.approval.details) {
+          const details = document.createElement('pre')
+          details.textContent = turn.approval.details
+          approvals.append(details)
+        }
+        for (const option of turn.approval.options) {
+          approvals.append(button(option.name || (option.kind === 'allow_once' ? '今回だけ許可' : '拒否'), async () => {
+            for (const control of approvals.querySelectorAll('button')) control.disabled = true
+            try {
+              await approve(turn.id, turn.approval.id, option.optionId)
+            } catch (error) {
+              failure.textContent = error.message
+              failure.hidden = false
+              for (const control of approvals.querySelectorAll('button')) control.disabled = false
+            }
+          }))
+        }
+      }
+    }
   }
 
   form.addEventListener('submit', async (event) => {
@@ -211,7 +250,7 @@ export function setupChats(chats, views, cards, context, changed, flush, provide
     const input = composer(provider, async (id, text) => {
       if (!await flush()) throw new Error('メッセージ送信前にボードを保存できませんでした')
       await connection.submit(chat.id, id, text)
-    }, (id) => connection.cancel(chat.id, id))
+    }, (id) => connection.cancel(chat.id, id), (turn, request, option) => connection.approve(chat.id, turn, request, option))
 
     function update() {
       const turn = runs.get(chat.id)
@@ -223,6 +262,7 @@ export function setupChats(chats, views, cards, context, changed, flush, provide
   }
 
   function open(id, reveal = true) {
+    stopDictation()
     selected = id
     if (reveal) showSidebar(true)
     renderList()
@@ -251,6 +291,7 @@ export function setupChats(chats, views, cards, context, changed, flush, provide
     handle.title = '移動。矢印キーでも移動できます'
     const openInSidebar = button('開く', () => open(chat.id))
     const collapse = button('', () => {
+      stopDictation()
       view.collapsed = !view.collapsed
       refreshCard()
       changed()

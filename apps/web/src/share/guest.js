@@ -31,18 +31,37 @@ export async function guestSession() {
   return session
 }
 
+const savedRelay = 'mindplane:guest-relay'
+
 async function relayedSession(url, fragment, token) {
-  if (!token || !fragment.has('signal')) throw new Error('ゲスト参加は終了しました。新しい招待リンクで開いてください')
-  const relay = { url: fragment.get('signal'), room: fragment.get('room'), token: fragment.get('relay') }
-  url.hash = ''
-  url.searchParams.set('guest', 'relay')
-  history.replaceState(null, '', url)
+  let relay
+  let resume = false
+  if (token && fragment.has('signal')) {
+    relay = { url: fragment.get('signal'), room: fragment.get('room'), token: fragment.get('relay') }
+    sessionStorage.removeItem(savedRelay)
+    url.hash = ''
+    url.searchParams.set('guest', 'relay')
+    history.replaceState(null, '', url)
+  } else {
+    const saved = JSON.parse(sessionStorage.getItem(savedRelay) ?? 'null')
+    if (!saved?.relay || !saved?.resume) {
+      throw new Error('ゲスト参加は終了しました。新しい招待リンクで開いてください')
+    }
+    relay = saved.relay
+    token = saved.resume
+    resume = true
+  }
   const peer = await connectPeer(relay)
   if (!peer) throw new Error('WebRTC に対応するブラウザで招待リンクを開いてください')
   try {
-    const response = await peer.request('join', { token })
-    if (!response.ok) throw new Error('招待の期限が切れているか、使用済みです')
-    return { ...await response.json(), peer, relay: true }
+    const response = await peer.request(resume ? 'resume' : 'join', { token })
+    if (!response.ok) {
+      sessionStorage.removeItem(savedRelay)
+      throw new Error('招待またはゲストセッションが終了しました')
+    }
+    const state = await response.json()
+    sessionStorage.setItem(savedRelay, JSON.stringify({ relay, resume: state.resume }))
+    return { ...state.session, peer, relay: true }
   } catch (error) {
     peer.close()
     throw error
@@ -166,7 +185,8 @@ export function showGuestMode(session) {
     } finally {
       session.peer?.close()
       const address = new URL(location.href)
-      if (!session.relay) address.searchParams.delete('guest')
+      if (session.relay) sessionStorage.removeItem(savedRelay)
+      else address.searchParams.delete('guest')
       location.replace(address)
     }
   })

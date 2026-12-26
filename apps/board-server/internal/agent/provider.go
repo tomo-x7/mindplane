@@ -37,6 +37,7 @@ type config struct {
 	Args    []string `json:"args"`
 	Env     []string `json:"env"`
 	Model   string   `json:"model"`
+	Approve bool     `json:"approve"`
 }
 
 type stdioProvider struct{ config }
@@ -96,6 +97,9 @@ func Load(path string) (Provider, error) {
 		}
 	default:
 		return nil, errors.New("AI provider type must be codex, antigravity, claude, or acp")
+	}
+	if settings.Approve && settings.Type != "acp" && settings.Type != "antigravity" {
+		return nil, errors.New("interactive approval is supported by ACP providers")
 	}
 	envName := regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 	for _, name := range settings.Env {

@@ -25,6 +25,7 @@ function waitFor(check, target, event, timeout) {
 export async function connectPeer(relay) {
   if (typeof RTCPeerConnection !== 'function') return null
   const prefix = relay && relayRoom(relay)
+  const attempt = relay && crypto.randomUUID()
   function signal(path, description) {
     if (!relay) {
       return fetch(`/api/guest/rtc${path === 'ice' ? '' : '/offer'}`, description && {
@@ -33,9 +34,11 @@ export async function connectPeer(relay) {
     }
     const headers = { Authorization: `Bearer ${relay.token}` }
     if (description) headers['Content-Type'] = 'application/json'
-    return fetch(`${prefix}/${path}`, {
+    const request = new URL(`${prefix}/${path}`)
+    if (path === 'answer') request.searchParams.set('attempt', attempt)
+    return fetch(request, {
       credentials: 'omit', headers, method: description ? 'POST' : 'GET',
-      body: description && JSON.stringify(description),
+      body: description && JSON.stringify({ ...description.toJSON(), attempt }),
       signal: AbortSignal.timeout(8000),
     })
   }

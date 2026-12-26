@@ -470,3 +470,19 @@ func (share *Share) PeerJoin(raw, invitationID string) (PeerGuest, bool) {
 	}
 	return PeerGuest{}, false
 }
+
+// PeerResume uses the already issued guest session, not the one-time invite.
+func (share *Share) PeerResume(token, inviteID string) (PeerGuest, bool) {
+	if len(token) < 32 || len(token) > 128 {
+		return PeerGuest{}, false
+	}
+	share.mu.Lock()
+	defer share.mu.Unlock()
+	share.purgeLocked()
+	active := share.sessions[sha256.Sum256([]byte(token))]
+	if active == nil || active.grant.info.ID != inviteID {
+		return PeerGuest{}, false
+	}
+	cookie := &http.Cookie{Name: share.cookieName(), Value: token}
+	return PeerGuest{Cookie: cookie, Done: active.done, Expires: active.grant.info.Expires, Info: active.grant.info}, true
+}

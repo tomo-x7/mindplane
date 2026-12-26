@@ -61,7 +61,7 @@ func (relay *Relay) Invite(ctx context.Context, room string) (guestshare.RelayIn
 	if _, err := relay.request(ctx, http.MethodPost, room, "", relay.secret, params); err != nil {
 		return guestshare.RelayInvitation{}, nil, err
 	}
-	life, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
+	life, cancel := context.WithTimeout(context.Background(), 135*time.Minute)
 	go relay.answer(life, room, hostToken)
 	cleanup := func() {
 		cancel()
@@ -75,6 +75,8 @@ func (relay *Relay) Invite(ctx context.Context, room string) (guestshare.RelayIn
 func (relay *Relay) answer(ctx context.Context, room, token string) {
 	ticker := time.NewTicker(1500 * time.Millisecond)
 	defer ticker.Stop()
+	var latest string
+	initialDeadline := time.Now().Add(15 * time.Minute)
 	for {
 		select {
 		case <-ctx.Done():
@@ -83,25 +85,36 @@ func (relay *Relay) answer(ctx context.Context, room, token string) {
 			return
 		case <-ticker.C:
 		}
-		data, err := relay.request(ctx, http.MethodGet, room, "offer", token, nil)
+		if latest == "" && time.Now().After(initialDeadline) {
+			return
+		}
+		data, err := relay.request(ctx, http.MethodGet, room, "offer?after="+url.QueryEscape(latest), token, nil)
 		if err != nil || len(data) == 0 {
 			continue
 		}
-		var offer webrtc.SessionDescription
-		if json.Unmarshal(data, &offer) != nil || offer.Type != webrtc.SDPTypeOffer || offer.SDP == "" {
-			return
+		var offer struct {
+			webrtc.SessionDescription
+			Attempt string `json:"attempt"`
 		}
+		if json.Unmarshal(data, &offer) != nil || offer.Type != webrtc.SDPTypeOffer || offer.SDP == "" || offer.Attempt == "" {
+			continue
+		}
+		latest = offer.Attempt
+		ticker.Reset(4 * time.Second)
 		negotiation, cancel := context.WithTimeout(ctx, 8*time.Second)
-		answer, err := relay.hub.AcceptRelay(negotiation, room, offer)
+		answer, err := relay.hub.AcceptRelay(negotiation, room, offer.SessionDescription)
 		cancel()
 		if err != nil {
 			log.Printf("Peer signaling negotiation: %v", err)
-			return
+			continue
 		}
-		if _, err := relay.request(ctx, http.MethodPost, room, "answer", token, answer); err != nil {
+		reply := struct {
+			*webrtc.SessionDescription
+			Attempt string `json:"attempt"`
+		}{answer, offer.Attempt}
+		if _, err := relay.request(ctx, http.MethodPost, room, "answer", token, reply); err != nil {
 			log.Printf("Publish peer answer: %v", err)
 		}
-		return
 	}
 }
 

@@ -21,6 +21,7 @@ func (service *Service) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/chats/{chat}", service.read)
 	mux.HandleFunc("POST /api/chats/{chat}/turns", service.start)
 	mux.HandleFunc("DELETE /api/chats/{chat}/turns/{turn}", service.stop)
+	mux.HandleFunc("POST /api/chats/{chat}/turns/{turn}/approval", service.approval)
 	mux.HandleFunc("GET /api/chat-events", service.events)
 }
 
@@ -31,10 +32,13 @@ func (service *Service) info(w http.ResponseWriter, r *http.Request) {
 		Cancel     bool   `json:"cancel"`
 		BoardTools bool   `json:"boardTools"`
 	}{}
-	if service.provider != nil {
-		info.Enabled, info.Name, info.Cancel = true, service.provider.Name(), true
-		info.BoardTools = service.grant != nil
+	service.mu.Lock()
+	provider := service.provider
+	service.mu.Unlock()
+	if provider != nil {
+		info.Enabled, info.Name, info.Cancel = true, provider.Name(), true
 	}
+	info.BoardTools = service.grant != nil
 	writeJSON(w, http.StatusOK, info)
 }
 
@@ -92,6 +96,27 @@ func (service *Service) stop(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusAccepted)
+}
+
+func (service *Service) approval(w http.ResponseWriter, r *http.Request) {
+	media, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if err != nil || media != "application/json" {
+		http.Error(w, "expected application/json", http.StatusUnsupportedMediaType)
+		return
+	}
+	var choice struct {
+		ID     string `json:"id"`
+		Option string `json:"optionId"`
+	}
+	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&choice) != nil {
+		http.Error(w, "invalid approval choice", http.StatusBadRequest)
+		return
+	}
+	if !service.approve(r.PathValue("chat"), r.PathValue("turn"), choice.ID, choice.Option) {
+		http.Error(w, "approval is no longer pending", http.StatusConflict)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (service *Service) events(w http.ResponseWriter, r *http.Request) {

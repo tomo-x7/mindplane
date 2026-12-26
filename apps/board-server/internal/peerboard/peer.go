@@ -382,7 +382,7 @@ func (writer *memoryResponse) Write(data []byte) (int, error) {
 
 func (peer *link) dispatch(message request) response {
 	if peer.guest.Cookie == nil {
-		if message.Op != "join" || peer.invitation == "" {
+		if (message.Op != "join" && message.Op != "resume") || peer.invitation == "" {
 			return response{ID: message.ID, Status: http.StatusUnauthorized}
 		}
 		var credentials struct {
@@ -391,13 +391,22 @@ func (peer *link) dispatch(message request) response {
 		if json.Unmarshal(message.Data, &credentials) != nil {
 			return response{ID: message.ID, Status: http.StatusBadRequest}
 		}
-		guest, ok := peer.hub.share.PeerJoin(credentials.Token, peer.invitation)
+		var guest guestshare.PeerGuest
+		var ok bool
+		if message.Op == "resume" {
+			guest, ok = peer.hub.share.PeerResume(credentials.Token, peer.invitation)
+		} else {
+			guest, ok = peer.hub.share.PeerJoin(credentials.Token, peer.invitation)
+		}
 		if !ok {
 			return response{ID: message.ID, Status: http.StatusUnauthorized}
 		}
 		peer.guest = guest
 		close(peer.authorized)
-		data, _ := json.Marshal(guest.Info)
+		data, _ := json.Marshal(struct {
+			Session any    `json:"session"`
+			Resume  string `json:"resume"`
+		}{guest.Info, guest.Cookie.Value})
 		return response{ID: message.ID, Status: http.StatusCreated, Data: data}
 	}
 	var method, path string

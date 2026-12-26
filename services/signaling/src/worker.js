@@ -1,6 +1,7 @@
-const roomLifetime = 15 * 60 * 1000
+const roomLifetime = 135 * 60 * 1000
 const capability = /^[A-Z2-7]{52}$/
 const roomID = /^[A-Z2-7]{26}$/
+const attemptID = /^[a-zA-Z0-9_-]{8,64}$/
 const maxSDP = 64 * 1024
 
 const json = (value, status = 200) => Response.json(value, {
@@ -119,8 +120,13 @@ export class SignalingRoom {
       return empty()
     }
     if (path.action === 'ice' && request.method === 'GET') return json({ iceServers: room.iceServers })
-    if (path.action === 'offer' && request.method === 'GET' && host) return room.offer ? json(room.offer) : empty()
-    if (path.action === 'answer' && request.method === 'GET' && !host) return room.answer ? json(room.answer) : empty()
+    const query = new URL(request.url).searchParams
+    if (path.action === 'offer' && request.method === 'GET' && host) {
+      return room.offer && room.offer.attempt !== query.get('after') ? json(room.offer) : empty()
+    }
+    if (path.action === 'answer' && request.method === 'GET' && !host) {
+      return room.answer && room.answer.attempt === query.get('attempt') ? json(room.answer) : empty()
+    }
     const sender = (path.action === 'offer' && !host) || (path.action === 'answer' && host)
     if (!sender || request.method !== 'POST') return json({ error: 'Signaling operation is not allowed' }, 403)
 
@@ -131,14 +137,19 @@ export class SignalingRoom {
       return json({ error: 'Invalid session description' }, 400)
     }
     if (!body || body.type !== path.action || typeof body.sdp !== 'string' ||
-        !body.sdp.startsWith('v=0') || body.sdp.length > maxSDP) {
+        !body.sdp.startsWith('v=0') || body.sdp.length > maxSDP ||
+        typeof body.attempt !== 'string' || !attemptID.test(body.attempt)) {
       return json({ error: 'Invalid session description' }, 400)
     }
-    if (room[path.action]) {
-      return room[path.action].sdp === body.sdp ? empty() : json({ error: 'Description already submitted' }, 409)
+    const previous = room[path.action]
+    if (previous?.attempt === body.attempt) {
+      return previous.sdp === body.sdp ? empty() : json({ error: 'Description already submitted' }, 409)
     }
-    if (path.action === 'answer' && !room.offer) return json({ error: 'Offer required' }, 409)
-    room[path.action] = { type: body.type, sdp: body.sdp }
+    if (path.action === 'answer' && room.offer?.attempt !== body.attempt) {
+      return json({ error: 'Current offer required' }, 409)
+    }
+    if (path.action === 'offer') delete room.answer
+    room[path.action] = { type: body.type, sdp: body.sdp, attempt: body.attempt }
     await this.state.storage.put('room', room)
     return empty()
   }

@@ -27,14 +27,19 @@ test('relay requires distinct credentials and erases temporary descriptions', as
   assert.equal((await request('POST', '', guest, provision)).status, 401)
   assert.equal((await request('POST', '', creation, provision)).status, 201)
   assert.equal((await request('GET', '/offer', host)).status, 204)
-  const offer = { type: 'offer', sdp: 'v=0\r\nexample offer' }
-  const answer = { type: 'answer', sdp: 'v=0\r\nexample answer' }
+  const offer = { type: 'offer', sdp: 'v=0\r\nexample offer', attempt: 'first-attempt' }
+  const answer = { type: 'answer', sdp: 'v=0\r\nexample answer', attempt: 'first-attempt' }
   assert.equal((await request('POST', '/offer', host, offer)).status, 403)
   assert.equal((await request('POST', '/offer', guest, offer)).status, 204)
   assert.deepEqual(await (await request('GET', '/offer', host)).json(), offer)
   assert.equal((await request('POST', '/answer', guest, answer)).status, 403)
   assert.equal((await request('POST', '/answer', host, answer)).status, 204)
-  assert.deepEqual(await (await request('GET', '/answer', guest)).json(), answer)
+  assert.deepEqual(await (await request('GET', '/answer?attempt=first-attempt', guest)).json(), answer)
+  const again = { ...offer, attempt: 'second-attempt' }
+  assert.equal((await request('POST', '/offer', guest, again)).status, 204)
+  assert.deepEqual(await (await request('GET', '/offer?after=first-attempt', host)).json(), again)
+  assert.equal((await request('GET', '/answer?attempt=first-attempt', guest)).status, 204)
+  assert.equal((await request('POST', '/answer', host, answer)).status, 409)
   await relay.alarm()
   assert.equal(storage.size, 0)
   assert.equal((await request('GET', '/answer', guest)).status, 404)

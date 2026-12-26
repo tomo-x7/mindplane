@@ -467,3 +467,13 @@ dialog select {
 .share-discussion { display: flex; gap: .45rem; align-items: center; }
 .share-discussion input { width: auto; }
 #share-dialog .dialog-header { margin-bottom: .55rem; }
+
+.transcript .playback-button {
+  margin-top: .2rem;
+  padding: .12rem .3rem;
+  font-size: .65rem;
+}
+
+.chat-approval { display: flex; flex-wrap: wrap; gap: .35rem; padding: .45rem; border: 1px solid #c3d1bd; border-radius: .4rem; }
+.chat-approval p, .chat-approval pre { flex-basis: 100%; margin: 0; font-size: .73rem; }
+.chat-approval pre { max-height: 6rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }

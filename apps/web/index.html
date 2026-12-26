@@ -19,6 +19,8 @@
         <button id="edit-memory" type="button">共有メモリ</button>
         <button id="share-board" type="button" hidden>共有</button>
         <button id="leave-guest" type="button" hidden>退出</button>
+        <button id="manage-web-release" type="button" hidden>Web 更新</button>
+        <button id="manage-providers" type="button" hidden>AI 設定</button>
         <button id="owner-devices" type="button" hidden>端末管理</button>
         <button id="undo-ai-edit" type="button" hidden>AI 編集を元に戻す</button>
         <button id="zoom-to-content" type="button">全体を表示</button>
@@ -129,6 +131,36 @@
       </p>
       <ul class="device-list" aria-label="招待一覧"></ul>
       <p class="chat-error" role="alert" hidden></p>
+    </dialog>
+    <dialog id="provider-dialog" aria-labelledby="provider-title">
+      <form>
+        <header class="dialog-header">
+          <h2 id="provider-title">AI 設定</h2>
+          <button type="button" data-close>閉じる</button>
+        </header>
+        <label for="provider-choice">使用するプロバイダー</label>
+        <select id="provider-choice"></select>
+        <p role="alert" class="chat-error" hidden></p>
+        <button type="submit" class="primary-button">適用</button>
+      </form>
+    </dialog>
+    <dialog id="web-release-dialog" aria-labelledby="web-release-title">
+      <form>
+        <header class="dialog-header">
+          <h2 id="web-release-title">Web UI の更新</h2>
+          <button type="button" data-close>閉じる</button>
+        </header>
+        <output aria-label="現在のバージョン"></output>
+        <label for="web-archive">署名済み ZIP</label>
+        <input id="web-archive" name="archive" type="file" accept=".zip" required>
+        <label for="web-signature">署名ファイル</label>
+        <input id="web-signature" name="signature" type="file" accept=".sig,text/plain" required>
+        <p role="alert" class="chat-error" hidden></p>
+        <div class="dialog-header">
+          <button id="rollback-web-release" type="button">直前の版に戻す</button>
+          <button type="submit" class="primary-button">検証して更新</button>
+        </div>
+      </form>
     </dialog>
     <script type="module" src="/src/main.js"></script>
   </body>

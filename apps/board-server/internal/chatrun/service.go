@@ -2,6 +2,7 @@ package chatrun
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"log"
 	"strings"
@@ -29,12 +30,20 @@ type liveTurn struct {
 	cancel   context.CancelFunc
 	partial  strings.Builder
 	lastSent time.Time
+	approval *pendingApproval
+}
+
+type pendingApproval struct {
+	ID string `json:"id"`
+	agent.Permission
+	reply chan string
 }
 
 type turnState struct {
 	board.Turn
-	Partial string `json:"partial,omitempty"`
-	Problem string `json:"problem,omitempty"`
+	Partial  string           `json:"partial,omitempty"`
+	Problem  string           `json:"problem,omitempty"`
+	Approval *pendingApproval `json:"approval,omitempty"`
 }
 
 type chatState struct {
@@ -65,6 +74,12 @@ func New(store *board.Store, provider agent.Provider, grant func() (agent.MCPCon
 	}
 }
 
+func (service *Service) SetProvider(provider agent.Provider) {
+	service.mu.Lock()
+	defer service.mu.Unlock()
+	service.provider = provider
+}
+
 func (service *Service) state(id string) (chatState, error) {
 	service.mu.Lock()
 	defer service.mu.Unlock()
@@ -80,7 +95,7 @@ func (service *Service) stateLocked(id string) (chatState, error) {
 	switch {
 	case saved.Turn == nil:
 	case service.running[id] != nil:
-		state.Turn = &turnState{Turn: *saved.Turn, Partial: service.running[id].partial.String()}
+		state.Turn = &turnState{Turn: *saved.Turn, Partial: service.running[id].partial.String(), Approval: service.running[id].approval}
 	case service.failed[id].ID == saved.Turn.ID:
 		failed := service.failed[id]
 		state.Turn = &failed
@@ -107,7 +122,8 @@ func (service *Service) submit(chatID, turnID, text string) (chatState, error) {
 		}
 		return chatState{}, errBusy
 	}
-	run := service.provider != nil
+	provider := service.provider
+	run := provider != nil
 	if run && len(service.running) >= maxActive {
 		return chatState{}, errCapacity
 	}
@@ -123,13 +139,13 @@ func (service *Service) submit(chatID, turnID, text string) (chatState, error) {
 		ctx, cancel := context.WithTimeout(context.Background(), maxRun)
 		entry := &liveTurn{id: turnID, cancel: cancel}
 		service.running[chatID] = entry
-		service.tasks.Go(func() { service.run(ctx, chatID, entry, prompt) })
+		service.tasks.Go(func() { service.run(ctx, chatID, entry, prompt, provider) })
 	}
 	service.publishLocked(chatID)
 	return service.stateLocked(chatID)
 }
 
-func (service *Service) run(ctx context.Context, chatID string, entry *liveTurn, prompt string) {
+func (service *Service) run(ctx context.Context, chatID string, entry *liveTurn, prompt string, provider agent.Provider) {
 	defer entry.cancel()
 	var tools *agent.MCPConnection
 	if service.grant != nil {
@@ -146,7 +162,10 @@ func (service *Service) run(ctx context.Context, chatID string, entry *liveTurn,
 		tools = &connection
 		defer revoke()
 	}
-	err := service.provider.Run(ctx, prompt, tools, func(text string) error {
+	runContext := agent.WithApproval(ctx, func(wait context.Context, permission agent.Permission) string {
+		return service.requestApproval(wait, chatID, entry, permission)
+	})
+	err := provider.Run(runContext, prompt, tools, func(text string) error {
 		service.mu.Lock()
 		defer service.mu.Unlock()
 		if ctx.Err() != nil {
@@ -253,4 +272,43 @@ func (service *Service) Stop(ctx context.Context) {
 	case <-finished:
 	case <-ctx.Done():
 	}
+}
+
+func (service *Service) requestApproval(ctx context.Context, chatID string, entry *liveTurn, request agent.Permission) string {
+	pending := &pendingApproval{ID: rand.Text(), Permission: request, reply: make(chan string, 1)}
+	service.mu.Lock()
+	entry.approval = pending
+	service.publishLocked(chatID)
+	service.mu.Unlock()
+	var selection string
+	select {
+	case selection = <-pending.reply:
+	case <-ctx.Done():
+	}
+	service.mu.Lock()
+	if entry.approval == pending {
+		entry.approval = nil
+		service.publishLocked(chatID)
+	}
+	service.mu.Unlock()
+	return selection
+}
+
+func (service *Service) approve(chatID, turnID, requestID, optionID string) bool {
+	service.mu.Lock()
+	defer service.mu.Unlock()
+	entry := service.running[chatID]
+	if entry == nil || entry.id != turnID || entry.approval == nil || entry.approval.ID != requestID {
+		return false
+	}
+	pending := entry.approval
+	for _, option := range pending.Options {
+		if option.ID == optionID {
+			entry.approval = nil
+			pending.reply <- optionID
+			service.publishLocked(chatID)
+			return true
+		}
+	}
+	return false
 }

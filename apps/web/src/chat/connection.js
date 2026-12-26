@@ -84,5 +84,14 @@ export function connectChats(hasChat, visibleChats, applyState) {
     if (!response.ok && response.status !== 404) throw new Error('中断できませんでした')
   }
 
-  return { refresh, submit, cancel }
+  async function approve(id, turnID, approvalID, optionId) {
+    const response = await fetch(`${root}/${encodeURIComponent(id)}/turns/${encodeURIComponent(turnID)}/approval`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: approvalID, optionId }),
+    })
+    refresh(id)
+    if (!response.ok) throw new Error('承認の反映を確認できませんでした')
+  }
+
+  return { refresh, submit, cancel, approve }
 }

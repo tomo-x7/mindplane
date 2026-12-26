@@ -10,6 +10,8 @@ import { setupFrames } from './board/frames.js'
 import { applyToolEdit, mergeToolEdit } from './board/sync.js'
 import { captureViewport } from './board/capture.js'
 import { authenticateOwner } from './owner/devices.js'
+import { setupProviders } from './owner/providers.js'
+import { setupReleases } from './owner/releases.js'
 import { guestSession, setupGuestChats, showGuestMode } from './share/guest.js'
 import { setupSharing } from './share/owner.js'
 
@@ -238,7 +240,7 @@ async function openBoard(guest) {
       guest.peer.onClose(() => {
         if (guest.relay) {
           editor.setReadonly(true)
-          showStatus('ゲスト接続が終了しました。新しい招待が必要です', 'error')
+          showStatus('ゲスト接続が切れました', 'error', () => location.reload())
         } else {
           watchHTTPS()
         }
@@ -249,6 +251,8 @@ async function openBoard(guest) {
   } else {
     setupChats(initial.chats, initial.views, cards, context, changed, flush, provider)
     setupSharing((incoming) => receiveRevision(incoming, 'guest'))
+    setupProviders(flush)
+    setupReleases(flush)
   }
 
   function receiveRevision(incoming, kind) {

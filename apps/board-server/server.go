@@ -24,6 +24,7 @@ import (
 	"github.com/tomo-x7/mindplane/apps/board-server/internal/guestshare"
 	"github.com/tomo-x7/mindplane/apps/board-server/internal/ownerauth"
 	"github.com/tomo-x7/mindplane/apps/board-server/internal/peerboard"
+	"github.com/tomo-x7/mindplane/apps/board-server/internal/webrelease"
 )
 
 const defaultBoardPath = "data/board.mindplane"
@@ -43,8 +44,11 @@ func Run(args []string) error {
 	audience := flags.String("access-audience", "", "Cloudflare Access application audience")
 	email := flags.String("access-owner", "", "single Owner email admitted by Cloudflare Access")
 	ui := flags.String("ui", "apps/web/dist", "directory containing the built Web UI")
+	uiKey := flags.String("ui-release-key", "", "trusted Ed25519 Web UI signing public key (PEM)")
+	uiRoot := flags.String("ui-releases", "", "directory holding installed Web UI releases")
 	boardPath := flags.String("board", defaultBoardPath, "board state file")
 	aiConfig := flags.String("ai-config", "", "path to a trusted local AI provider configuration")
+	aiProviders := flags.String("ai-providers", "", "directory of trusted local AI provider JSON configurations")
 	boardMCP := flags.Bool("board-mcp", false, "grant each AI turn board read and pointer tools")
 	boardWrites := flags.Bool("board-mcp-write", false, "allow AI to save board edits via MCP")
 	peerEnabled := flags.Bool("webrtc", false, "allow guests to use a WebRTC data channel")
@@ -63,9 +67,12 @@ func Run(args []string) error {
 	if *port < 1 || *port > 65535 {
 		return errors.New("port must be between 1 and 65535")
 	}
-	index, err := os.Stat(filepath.Join(*ui, "index.html"))
-	if err != nil || !index.Mode().IsRegular() {
-		return fmt.Errorf("Web UI missing in %q; run npm ci and npm run build", *ui)
+	if *uiRoot == "" {
+		*uiRoot = filepath.Join(filepath.Dir(*boardPath), "web-releases")
+	}
+	web, err := webrelease.Open(*ui, *uiRoot, *uiKey)
+	if err != nil {
+		return err
 	}
 	legacyPath := ""
 	if *boardPath == defaultBoardPath {
@@ -76,15 +83,15 @@ func Run(args []string) error {
 		return err
 	}
 
-	provider, err := agent.Load(*aiConfig)
+	registry, provider, err := agent.OpenRegistry(*aiConfig, *aiProviders, filepath.Join(filepath.Dir(*boardPath), "ai-selection.json"))
 	if err != nil {
 		return fmt.Errorf("AI configuration: %w", err)
 	}
 	var tools *boardtools.Host
 	var grant func() (agent.MCPConnection, func(), error)
 	if *boardMCP || *boardWrites {
-		if provider == nil {
-			return errors.New("board MCP requires an AI provider")
+		if provider == nil && *aiProviders == "" && *aiConfig == "" {
+			return errors.New("board MCP requires an AI provider configuration")
 		}
 		tools, err = boardtools.Open(store, *boardWrites)
 		if err != nil {
@@ -118,13 +125,15 @@ func Run(args []string) error {
 	mux.Handle("/api/board", store)
 	mux.HandleFunc("/api/board/archive", store.Download)
 	chats.Register(mux)
+	registry.Register(mux, chats.SetProvider)
 	if tools != nil {
 		tools.Register(mux)
 	}
 	share := guestshare.New(store, policy.secure)
 	defer share.Close()
 	share.RegisterOwner(mux)
-	mux.Handle("/", http.FileServer(http.Dir(*ui)))
+	web.Register(mux)
+	mux.Handle("/", web)
 	routes := http.NewServeMux()
 	routes.Handle("/api/guest/", share.GuestHandler())
 	var peers *peerboard.Hub
