@@ -1,0 +1,41 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { SignalingRoom } from './worker.js'
+
+const creation = 'local service provisioning test'
+const host = 'A'.repeat(52)
+const guest = 'B'.repeat(52)
+
+test('relay requires distinct credentials and erases temporary descriptions', async () => {
+  const storage = new Map()
+  const state = {
+    blockConcurrencyWhile: (f) => f(),
+    storage: {
+      get: (key) => storage.get(key),
+      put: (key, value) => storage.set(key, value),
+      setAlarm: () => {},
+      deleteAlarm: () => {},
+      deleteAll: () => storage.clear(),
+    },
+  }
+  const relay = new SignalingRoom(state, { CREATE_TOKEN: creation })
+  const root = `https://relay.example/rooms/${'A'.repeat(26)}`
+  const request = (method, path, token, data) => relay.fetch(new Request(root + path, {
+    method, headers: { Authorization: `Bearer ${token}` }, body: data && JSON.stringify(data),
+  }))
+  const provision = { hostToken: host, joinToken: guest }
+  assert.equal((await request('POST', '', guest, provision)).status, 401)
+  assert.equal((await request('POST', '', creation, provision)).status, 201)
+  assert.equal((await request('GET', '/offer', host)).status, 204)
+  const offer = { type: 'offer', sdp: 'v=0\r\nexample offer' }
+  const answer = { type: 'answer', sdp: 'v=0\r\nexample answer' }
+  assert.equal((await request('POST', '/offer', host, offer)).status, 403)
+  assert.equal((await request('POST', '/offer', guest, offer)).status, 204)
+  assert.deepEqual(await (await request('GET', '/offer', host)).json(), offer)
+  assert.equal((await request('POST', '/answer', guest, answer)).status, 403)
+  assert.equal((await request('POST', '/answer', host, answer)).status, 204)
+  assert.deepEqual(await (await request('GET', '/answer', guest)).json(), answer)
+  await relay.alarm()
+  assert.equal(storage.size, 0)
+  assert.equal((await request('GET', '/answer', guest)).status, 404)
+})

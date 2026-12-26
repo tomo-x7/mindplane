@@ -5,3 +5,18 @@
 閲覧ゲストはボードの内容を確認できます。編集ゲストは描画、フレーム、Mermaid を編集できます。ホストがリビジョンを検証し、別の変更と競合した同じ要素は古い状態で上書きしません。チャットと共有メモリはオーナーが招待時に含めた場合だけ閲覧できます。
 
 別の端末から直接参加させる場合は、オーナー認証を有効にして、ゲストから到達できる HTTPS の URL でボードを開き、その画面から招待を作成します。招待リンクのホスト名はボードを開いているオリジンを使用します。[オーナー認証と公開方法](owner-access.md)
+
+## WebRTC
+
+`-webrtc` を指定すると、到達できるボードの HTTPS 経路で接続を確立し、ボードを DataChannel で読み書きします。接続できないブラウザでは直接 HTTPS に戻ります。
+
+`-stun` で STUN URL を指定できます。TURN を使う場合は `-turn`、`-turn-user` と環境変数 `MINDPLANE_TURN_CREDENTIAL` を設定してください。TURN の接続情報は対象のゲストに渡ります。
+
+ホストの HTTP ポートを公開しない場合は、[シグナリングの Worker](../services/signaling) と静的なゲスト Web UI を用意します。ビルドした `apps/web/dist` を静的配信し、ホストの起動時に両方の URL を指定します。
+
+```sh
+go run . -signaling https://signal.example.com -guest-web https://whiteboard.example.com \
+  -stun stun:stun.l.google.com:19302
+```
+
+この構成では招待先が静的 UI になり、ホストとゲストは別々の資格情報で接続候補を交換します。ゲストが使うボード招待コードは、確立後の DataChannel 上でホストに渡ります。

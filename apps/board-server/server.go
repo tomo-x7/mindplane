@@ -11,8 +11,11 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
+
+	"github.com/pion/webrtc/v4"
 
 	"github.com/tomo-x7/mindplane/apps/board-server/internal/agent"
 	"github.com/tomo-x7/mindplane/apps/board-server/internal/board"
@@ -20,6 +23,7 @@ import (
 	"github.com/tomo-x7/mindplane/apps/board-server/internal/chatrun"
 	"github.com/tomo-x7/mindplane/apps/board-server/internal/guestshare"
 	"github.com/tomo-x7/mindplane/apps/board-server/internal/ownerauth"
+	"github.com/tomo-x7/mindplane/apps/board-server/internal/peerboard"
 )
 
 const defaultBoardPath = "data/board.mindplane"
@@ -43,6 +47,12 @@ func Run(args []string) error {
 	aiConfig := flags.String("ai-config", "", "path to a trusted local AI provider configuration")
 	boardMCP := flags.Bool("board-mcp", false, "grant each AI turn board read and pointer tools")
 	boardWrites := flags.Bool("board-mcp-write", false, "allow AI to save board edits via MCP")
+	peerEnabled := flags.Bool("webrtc", false, "allow guests to use a WebRTC data channel")
+	stun := flags.String("stun", "", "comma-separated STUN URLs for WebRTC")
+	turn := flags.String("turn", "", "comma-separated TURN URLs for WebRTC")
+	turnUser := flags.String("turn-user", "", "TURN username (password read from MINDPLANE_TURN_CREDENTIAL)")
+	signaling := flags.String("signaling", "", "URL of the optional external signaling service")
+	guestWeb := flags.String("guest-web", "", "static Mindplane UI URL for external signaling invites")
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return nil
@@ -112,10 +122,48 @@ func Run(args []string) error {
 		tools.Register(mux)
 	}
 	share := guestshare.New(store, policy.secure)
+	defer share.Close()
 	share.RegisterOwner(mux)
 	mux.Handle("/", http.FileServer(http.Dir(*ui)))
 	routes := http.NewServeMux()
 	routes.Handle("/api/guest/", share.GuestHandler())
+	var peers *peerboard.Hub
+	if *peerEnabled || *signaling != "" {
+		var ice []webrtc.ICEServer
+		for _, address := range strings.Split(*stun, ",") {
+			if address = strings.TrimSpace(address); address != "" {
+				if !strings.HasPrefix(address, "stun:") && !strings.HasPrefix(address, "stuns:") {
+					return errors.New("STUN URLs must use stun: or stuns:")
+				}
+				ice = append(ice, webrtc.ICEServer{URLs: []string{address}})
+			}
+		}
+		if *turn != "" {
+			credential := os.Getenv("MINDPLANE_TURN_CREDENTIAL")
+			if *turnUser == "" || credential == "" {
+				return errors.New("TURN requires -turn-user and MINDPLANE_TURN_CREDENTIAL")
+			}
+			var servers []string
+			for _, address := range strings.Split(*turn, ",") {
+				address = strings.TrimSpace(address)
+				if !strings.HasPrefix(address, "turn:") && !strings.HasPrefix(address, "turns:") {
+					return errors.New("TURN URLs must use turn: or turns:")
+				}
+				servers = append(servers, address)
+			}
+			ice = append(ice, webrtc.ICEServer{URLs: servers, Username: *turnUser, Credential: credential})
+		}
+		peers = peerboard.New(store, share, ice)
+		defer peers.Close()
+		peers.Register(routes)
+		if *signaling != "" {
+			relay, err := peerboard.NewRelay(peers, *signaling, *guestWeb, os.Getenv("MINDPLANE_SIGNAL_CREATE_TOKEN"))
+			if err != nil {
+				return err
+			}
+			share.UseRelay(relay.Invite)
+		}
+	}
 	routes.Handle("/", gate.Guard(mux))
 
 	listener, err := net.Listen("tcp", policy.address)
@@ -149,6 +197,10 @@ func Run(args []string) error {
 		shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		chats.Stop(shutdown)
+		share.Close()
+		if peers != nil {
+			peers.Close()
+		}
 		if err := server.Shutdown(shutdown); err != nil {
 			server.Close()
 			return err

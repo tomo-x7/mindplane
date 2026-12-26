@@ -25,12 +25,24 @@ function showStatus(message, state, retryAction) {
 
 async function openBoard(guest) {
   const endpoint = guest ? '/api/guest/board' : '/api/board'
+  function readBoard() {
+    if (guest?.peer?.active) return guest.peer.request('board')
+    if (guest?.relay) return Promise.reject(new Error('WebRTC 接続が終了しました'))
+    return fetch(endpoint, { cache: 'no-store' })
+  }
+  function writeBoard(body) {
+    if (guest?.peer?.active) return guest.peer.request('save', JSON.parse(body))
+    if (guest?.relay) return Promise.reject(new Error('WebRTC 接続が終了しました'))
+    return fetch(endpoint, {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body,
+    })
+  }
   const viewer = guest?.role === 'viewer'
   showStatus('ボードを読み込み中', 'pending')
   let initial
   const loadingProvider = guest ? Promise.resolve({ enabled: false }) : loadProvider()
   try {
-    const response = await fetch(endpoint, { cache: 'no-store' })
+    const response = await readBoard()
     if (!response.ok) throw new Error('Could not load board')
     initial = await response.json()
   } catch {
@@ -81,11 +93,7 @@ async function openBoard(guest) {
   async function persist(savingChanges) {
     try {
       const body = JSON.stringify(localSnapshot())
-      const response = await fetch(endpoint, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body,
-      })
+      const response = await writeBoard(body)
       if (response.status === 409) {
         conflict = true
         showStatus('別のタブで更新されました。再読み込みが必要です', 'error')
@@ -143,7 +151,7 @@ async function openBoard(guest) {
     if (inFlight) await inFlight
     if (toolRevision <= revision) return true
     try {
-      const response = await fetch(endpoint, { cache: 'no-store' })
+      const response = await readBoard()
       if (!response.ok) throw new Error('Board snapshot unavailable')
       const remote = await response.json()
       const merged = mergeToolEdit(base, localSnapshot(), remote, guest)
@@ -210,19 +218,34 @@ async function openBoard(guest) {
   if (guest) {
     showGuestMode(guest)
     syncGuestChats = setupGuestChats(initial, cards, context, guest)
-    const guestEvents = new EventSource('/api/guest/events')
-    guestEvents.addEventListener('message', (event) => receiveRevision(Number(event.data), 'guest'))
-    guestEvents.addEventListener('error', async () => {
-      try {
-        const response = await fetch('/api/guest/session', { cache: 'no-store' })
-        if (response.status === 401) {
-          guestEvents.close()
-          location.reload()
+    function watchHTTPS() {
+      const guestEvents = new EventSource('/api/guest/events')
+      guestEvents.addEventListener('message', (event) => receiveRevision(Number(event.data), 'guest'))
+      guestEvents.addEventListener('error', async () => {
+        try {
+          const response = await fetch('/api/guest/session', { cache: 'no-store' })
+          if (response.status === 401) {
+            guestEvents.close()
+            location.reload()
+          }
+        } catch {
+          // EventSource reconnects when the host becomes reachable again.
         }
-      } catch {
-        // EventSource reconnects when the host becomes reachable again.
-      }
-    })
+      })
+    }
+    if (guest.peer?.active) {
+      guest.peer.subscribe((revision) => receiveRevision(revision, 'guest'))
+      guest.peer.onClose(() => {
+        if (guest.relay) {
+          editor.setReadonly(true)
+          showStatus('ゲスト接続が終了しました。新しい招待が必要です', 'error')
+        } else {
+          watchHTTPS()
+        }
+      })
+    } else {
+      watchHTTPS()
+    }
   } else {
     setupChats(initial.chats, initial.views, cards, context, changed, flush, provider)
     setupSharing((incoming) => receiveRevision(incoming, 'guest'))

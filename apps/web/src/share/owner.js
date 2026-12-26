@@ -62,8 +62,14 @@ export function setupSharing(onRevision) {
       })
       if (!response.ok) throw new Error('招待を作成できませんでした')
       const issued = await response.json()
-      const url = new URL('/', location.origin)
-      url.hash = new URLSearchParams({ join: issued.token }).toString()
+      const url = issued.relay ? new URL(issued.relay.guestWeb) : new URL('/', location.origin)
+      const fragment = new URLSearchParams({ join: issued.token })
+      if (issued.relay) {
+        fragment.set('signal', issued.relay.url)
+        fragment.set('room', issued.relay.room)
+        fragment.set('relay', issued.relay.token)
+      }
+      url.hash = fragment.toString()
       invite.value = url.toString()
       result.hidden = false
       invite.select()

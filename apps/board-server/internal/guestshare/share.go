@@ -1,6 +1,7 @@
 package guestshare
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/json"
@@ -30,9 +31,19 @@ type invitation struct {
 }
 
 type grant struct {
-	info  invitation
-	token [32]byte
+	info    invitation
+	token   [32]byte
+	cleanup func()
 }
+
+type RelayInvitation struct {
+	URL      string `json:"url"`
+	GuestWeb string `json:"guestWeb"`
+	Room     string `json:"room"`
+	Token    string `json:"token"`
+}
+
+type RelayIssuer func(context.Context, string) (RelayInvitation, func(), error)
 
 type session struct {
 	grant *grant
@@ -47,10 +58,12 @@ type Share struct {
 	mu       sync.Mutex
 	invites  map[string]*grant
 	sessions map[[32]byte]*session
+	done     chan struct{}
+	relay    RelayIssuer
 }
 
 func New(store *board.Store, secure bool) *Share {
-	return &Share{board: store, secure: secure, invites: make(map[string]*grant), sessions: make(map[[32]byte]*session)}
+	return &Share{board: store, secure: secure, invites: make(map[string]*grant), sessions: make(map[[32]byte]*session), done: make(chan struct{})}
 }
 
 func (share *Share) RegisterOwner(mux *http.ServeMux) {
@@ -93,19 +106,46 @@ func (share *Share) create(w http.ResponseWriter, r *http.Request) {
 
 	token := rand.Text() + rand.Text()
 	share.mu.Lock()
-	defer share.mu.Unlock()
 	share.purgeLocked()
 	if len(share.invites) >= maxInvitations {
+		share.mu.Unlock()
 		http.Error(w, "invitation limit reached", http.StatusConflict)
 		return
 	}
 	info := invitation{ID: rand.Text(), Role: in.Role, ShareDiscussion: in.ShareDiscussion, Expires: time.Now().Add(inviteLife)}
-	share.invites[info.ID] = &grant{info: info, token: sha256.Sum256([]byte(token))}
+	issued := &grant{info: info, token: sha256.Sum256([]byte(token))}
+	share.invites[info.ID] = issued
+	share.mu.Unlock()
+
+	var signal *RelayInvitation
+	if share.relay != nil {
+		relay, cleanup, err := share.relay(r.Context(), info.ID)
+		if err != nil {
+			share.mu.Lock()
+			share.dropLocked(info.ID)
+			share.mu.Unlock()
+			http.Error(w, "could not open signaling room", http.StatusBadGateway)
+			return
+		}
+		share.mu.Lock()
+		if share.invites[info.ID] != issued {
+			share.mu.Unlock()
+			cleanup()
+			http.Error(w, "invitation ended", http.StatusConflict)
+			return
+		}
+		issued.cleanup = cleanup
+		share.mu.Unlock()
+		signal = &relay
+	}
 	respond(w, http.StatusCreated, struct {
 		invitation
-		Token string `json:"token"`
-	}{info, token})
+		Token string           `json:"token"`
+		Relay *RelayInvitation `json:"relay,omitempty"`
+	}{info, token, signal})
 }
+
+func (share *Share) UseRelay(issuer RelayIssuer) { share.relay = issuer }
 
 func (share *Share) list(w http.ResponseWriter, r *http.Request) {
 	share.mu.Lock()
@@ -125,30 +165,13 @@ func (share *Share) join(w http.ResponseWriter, r *http.Request) {
 	if !readRequest(w, r, &in) {
 		return
 	}
-	if len(in.Token) < 32 || len(in.Token) > 128 {
+	peer, ok := share.PeerJoin(in.Token, "")
+	if !ok {
 		http.Error(w, "invitation is unavailable", http.StatusUnauthorized)
 		return
 	}
-	digest := sha256.Sum256([]byte(in.Token))
-	share.mu.Lock()
-	defer share.mu.Unlock()
-	share.purgeLocked()
-	for _, grant := range share.invites {
-		if grant.info.Joined || grant.token != digest {
-			continue
-		}
-		grant.info.Joined = true
-		grant.info.Expires = time.Now().Add(sessionLife)
-		token := rand.Text() + rand.Text()
-		share.sessions[sha256.Sum256([]byte(token))] = &session{grant: grant, done: make(chan struct{})}
-		http.SetCookie(w, &http.Cookie{
-			Name: share.cookieName(), Value: token, Path: "/api/guest/", Expires: grant.info.Expires,
-			Secure: share.secure, HttpOnly: true, SameSite: http.SameSiteStrictMode,
-		})
-		respond(w, http.StatusCreated, grant.info)
-		return
-	}
-	http.Error(w, "invitation is unavailable", http.StatusUnauthorized)
+	http.SetCookie(w, peer.Cookie)
+	respond(w, http.StatusCreated, peer.Info)
 }
 
 func (share *Share) authorizeLocked(r *http.Request) (*session, [32]byte) {
@@ -281,7 +304,11 @@ func (share *Share) purgeLocked() {
 }
 
 func (share *Share) dropLocked(id string) {
+	grant := share.invites[id]
 	delete(share.invites, id)
+	if grant != nil && grant.cleanup != nil {
+		go grant.cleanup()
+	}
 	for hash, active := range share.sessions {
 		if active.grant.info.ID == id {
 			close(active.done)
@@ -291,7 +318,7 @@ func (share *Share) dropLocked(id string) {
 }
 
 func (share *Share) ownerEvents(w http.ResponseWriter, r *http.Request) {
-	stream(w, r, nil, share.board.WatchGuestEdits)
+	stream(w, r, share.done, share.board.WatchGuestEdits)
 }
 
 func (share *Share) guestEvents(w http.ResponseWriter, r *http.Request) {
@@ -383,4 +410,63 @@ func respond(w http.ResponseWriter, status int, value any) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(status)
 	json.NewEncoder(w).Encode(value)
+}
+
+// PeerGuest is a board-scoped session for a trusted, local peer bridge.
+type PeerGuest struct {
+	Cookie  *http.Cookie
+	Done    <-chan struct{}
+	Expires time.Time
+	Info    any
+}
+
+func (share *Share) PeerGuest(r *http.Request) (PeerGuest, bool) {
+	share.mu.Lock()
+	defer share.mu.Unlock()
+	active, _ := share.authorizeLocked(r)
+	if active == nil {
+		return PeerGuest{}, false
+	}
+	cookie, _ := r.Cookie(share.cookieName())
+	return PeerGuest{Cookie: cookie, Done: active.done, Expires: active.grant.info.Expires, Info: active.grant.info}, true
+}
+
+func (share *Share) Close() {
+	share.mu.Lock()
+	defer share.mu.Unlock()
+	select {
+	case <-share.done:
+		return
+	default:
+		close(share.done)
+	}
+	for id := range share.invites {
+		share.dropLocked(id)
+	}
+}
+
+func (share *Share) PeerJoin(raw, invitationID string) (PeerGuest, bool) {
+	if len(raw) < 32 || len(raw) > 128 {
+		return PeerGuest{}, false
+	}
+	digest := sha256.Sum256([]byte(raw))
+	share.mu.Lock()
+	defer share.mu.Unlock()
+	share.purgeLocked()
+	for id, grant := range share.invites {
+		if (invitationID != "" && id != invitationID) || grant.info.Joined || grant.token != digest {
+			continue
+		}
+		grant.info.Joined = true
+		grant.info.Expires = time.Now().Add(sessionLife)
+		token := rand.Text() + rand.Text()
+		active := &session{grant: grant, done: make(chan struct{})}
+		share.sessions[sha256.Sum256([]byte(token))] = active
+		cookie := &http.Cookie{
+			Name: share.cookieName(), Value: token, Path: "/api/guest/", Expires: grant.info.Expires,
+			Secure: share.secure, HttpOnly: true, SameSite: http.SameSiteStrictMode,
+		}
+		return PeerGuest{Cookie: cookie, Done: active.done, Expires: grant.info.Expires, Info: grant.info}, true
+	}
+	return PeerGuest{}, false
 }

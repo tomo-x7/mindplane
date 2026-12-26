@@ -1,7 +1,12 @@
+import { connectPeer } from './peer.js'
+
 export async function guestSession() {
   const url = new URL(location.href)
   const fragment = new URLSearchParams(url.hash.slice(1))
   const token = fragment.get('join')
+  if (fragment.has('signal') || url.searchParams.get('guest') === 'relay') {
+    return relayedSession(url, fragment, token)
+  }
   if (!token && url.searchParams.get('guest') !== '1') return null
   if (token) {
     url.hash = ''
@@ -16,7 +21,32 @@ export async function guestSession() {
   }
   const response = await fetch('/api/guest/session', { cache: 'no-store' })
   if (!response.ok) throw new Error('ゲスト参加は終了しました')
-  return response.json()
+  const session = await response.json()
+  try {
+    session.peer = await connectPeer()
+  } catch (error) {
+    console.warn('WebRTC:', error.message)
+    // The direct HTTPS route is available if ICE cannot establish a path.
+  }
+  return session
+}
+
+async function relayedSession(url, fragment, token) {
+  if (!token || !fragment.has('signal')) throw new Error('ゲスト参加は終了しました。新しい招待リンクで開いてください')
+  const relay = { url: fragment.get('signal'), room: fragment.get('room'), token: fragment.get('relay') }
+  url.hash = ''
+  url.searchParams.set('guest', 'relay')
+  history.replaceState(null, '', url)
+  const peer = await connectPeer(relay)
+  if (!peer) throw new Error('WebRTC に対応するブラウザで招待リンクを開いてください')
+  try {
+    const response = await peer.request('join', { token })
+    if (!response.ok) throw new Error('招待の期限が切れているか、使用済みです')
+    return { ...await response.json(), peer, relay: true }
+  } catch (error) {
+    peer.close()
+    throw error
+  }
 }
 
 export function setupGuestChats(board, cards, context, session) {
@@ -116,7 +146,9 @@ export function setupGuestChats(board, cards, context, session) {
 export function showGuestMode(session) {
   const status = document.querySelector('#guest-status')
   status.hidden = false
-  status.textContent = session.role === 'editor' ? 'ゲスト編集' : 'ゲスト閲覧'
+  const role = session.role === 'editor' ? 'ゲスト編集' : 'ゲスト閲覧'
+  status.textContent = session.peer?.active ? `${role} · WebRTC` : role
+  session.peer?.onClose(() => { status.textContent = session.relay ? 'WebRTC 接続が終了しました' : `${role} · HTTPS` })
   document.querySelector('#share-board').hidden = true
   document.querySelector('#download-board').hidden = true
   document.querySelector('#edit-memory').hidden = !session.shareDiscussion
@@ -127,10 +159,14 @@ export function showGuestMode(session) {
   document.querySelector('#leave-guest').hidden = false
   document.querySelector('#leave-guest').addEventListener('click', async () => {
     try {
-      await fetch('/api/guest/session', { method: 'DELETE' })
+      if (session.peer?.active) await session.peer.request('leave')
+      else if (!session.relay) await fetch('/api/guest/session', { method: 'DELETE' })
+    } catch {
+      // An ended peer already removed the live connection.
     } finally {
+      session.peer?.close()
       const address = new URL(location.href)
-      address.searchParams.delete('guest')
+      if (!session.relay) address.searchParams.delete('guest')
       location.replace(address)
     }
   })

@@ -6,12 +6,14 @@
   },
   "workspaces": [
     "apps/web",
-    "experiments/canvas-sdk"
+    "experiments/canvas-sdk",
+    "services/signaling"
   ],
   "scripts": {
     "build": "npm run build --workspace @mindplane/web",
     "dev:canvas": "npm run dev --workspace @mindplane/canvas-sdk-poc",
     "build:canvas": "npm run build --workspace @mindplane/canvas-sdk-poc",
-    "bench:canvas": "npm run bench --workspace @mindplane/canvas-sdk-poc"
+    "bench:canvas": "npm run bench --workspace @mindplane/canvas-sdk-poc",
+    "test:signaling": "npm run test --workspace @mindplane/signaling"
   }
 }
