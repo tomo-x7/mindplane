@@ -102,7 +102,7 @@ export function setupGuestChats(board, cards, context, session, provider, flush,
     const chat = board.chats[id]
     if (!chat) return
     chat.messages = state.messages
-    runs.set(id, state.turn)
+    runs.set(id, state)
     if (selected === id) selectedView?.update()
     for (const card of gallery.values()) if (card.chatId === id) card.conversation?.update()
     context.scheduleRefresh()
@@ -169,11 +169,12 @@ export function setupGuestChats(board, cards, context, session, provider, flush,
     const input = writable(chat) ? composer(provider, async (id, text) => {
       if (!await flush()) throw new Error('メッセージ送信前にボードを保存できませんでした')
       await connection.submit(chat.id, id, text)
-    }, (id) => connection.cancel(chat.id, id), (turn, request, option) => connection.approve(chat.id, turn, request, option)) : null
+    }, (id) => connection.cancel(chat.id, id), (turn, request, option) => connection.approve(chat.id, turn, request, option),
+    () => connection.resumeQueue(chat.id)) : null
     function update() {
-      const active = runs.get(chat.id)
-      history.update(chat.messages, active?.partial)
-      input?.update(active)
+      const state = runs.get(chat.id)
+      history.update(chat.messages, state?.turn?.partial)
+      input?.update(state?.turn, state?.queued, state?.queuePaused)
     }
     update()
     return { nodes: input ? [history.list, input.box] : [history.list], update }

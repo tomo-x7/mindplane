@@ -20,6 +20,7 @@ func (service *Service) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/ai", service.info)
 	mux.HandleFunc("GET /api/chats/{chat}", service.read)
 	mux.HandleFunc("POST /api/chats/{chat}/turns", service.start)
+	mux.HandleFunc("POST /api/chats/{chat}/queue/resume", service.resume)
 	mux.HandleFunc("DELETE /api/chats/{chat}/turns/{turn}", service.stop)
 	mux.HandleFunc("POST /api/chats/{chat}/turns/{turn}/approval", service.approval)
 	mux.HandleFunc("GET /api/chat-events", service.events)
@@ -96,6 +97,15 @@ func (service *Service) stop(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusAccepted)
+}
+
+func (service *Service) resume(w http.ResponseWriter, r *http.Request) {
+	state, err := service.resumeQueue(r.PathValue("chat"))
+	if err != nil {
+		chatError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusAccepted, state)
 }
 
 func (service *Service) approval(w http.ResponseWriter, r *http.Request) {
@@ -183,6 +193,8 @@ func chatError(w http.ResponseWriter, err error) {
 		http.Error(w, "chat already has an active turn", http.StatusConflict)
 	case errors.Is(err, errCapacity):
 		http.Error(w, "maximum simultaneous turns reached", http.StatusTooManyRequests)
+	case errors.Is(err, errQueueFull):
+		http.Error(w, "message queue is full", http.StatusTooManyRequests)
 	case errors.Is(err, board.ErrBoardTooLarge):
 		http.Error(w, "board exceeds size limit", http.StatusRequestEntityTooLarge)
 	case errors.Is(err, errStopping):

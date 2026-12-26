@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"log"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -14,13 +15,16 @@ import (
 )
 
 const (
-	maxActive = 4
-	maxRun    = 5 * time.Minute
+	maxActive        = 4
+	maxRun           = 5 * time.Minute
+	maxQueuedPerChat = 8
+	maxQueuedTotal   = 32
 )
 
 var (
 	errBusy          = errors.New("chat already has an active turn")
 	errCapacity      = errors.New("maximum simultaneous turns reached")
+	errQueueFull     = errors.New("message queue is full")
 	errStopping      = errors.New("chat service is stopping")
 	errResponseLimit = errors.New("provider response exceeds transcript limit")
 )
@@ -47,9 +51,17 @@ type turnState struct {
 }
 
 type chatState struct {
-	Messages []board.Message `json:"messages"`
-	Turn     *turnState      `json:"turn"`
-	Sequence uint64          `json:"sequence"`
+	Messages    []board.Message `json:"messages"`
+	Turn        *turnState      `json:"turn"`
+	Sequence    uint64          `json:"sequence"`
+	Queued      []queuedTurn    `json:"queued,omitempty"`
+	QueuePaused bool            `json:"queuePaused,omitempty"`
+}
+
+type queuedTurn struct {
+	ID       string `json:"id"`
+	Text     string `json:"text"`
+	provider agent.Provider
 }
 
 type Transcript interface {
@@ -67,6 +79,8 @@ type Service struct {
 	mu       sync.Mutex
 	running  map[string]*liveTurn
 	failed   map[string]turnState
+	queues   map[string][]queuedTurn
+	queued   int
 	watchers map[chan string]struct{}
 	sequence uint64
 	recent   []RunEvent
@@ -78,6 +92,7 @@ func New(store Transcript, provider agent.Provider, grant func() (agent.MCPConne
 	return &Service{
 		board: store, provider: provider, grant: grant, running: make(map[string]*liveTurn),
 		failed: make(map[string]turnState), watchers: make(map[chan string]struct{}), done: make(chan struct{}),
+		queues: make(map[string][]queuedTurn),
 	}
 }
 
@@ -111,6 +126,8 @@ func (service *Service) stateLocked(id string) (chatState, error) {
 		return chatState{}, err
 	}
 	state := chatState{Messages: saved.Messages, Sequence: service.sequence}
+	state.Queued = slices.Clone(service.queues[id])
+	state.QueuePaused = len(state.Queued) > 0 && service.running[id] == nil
 	switch {
 	case saved.Turn == nil:
 	case service.running[id] != nil:
@@ -135,31 +152,96 @@ func (service *Service) submit(chatID, turnID, text string) (chatState, error) {
 		return chatState{}, errStopping
 	default:
 	}
-	if active := service.running[chatID]; active != nil {
-		if active.id == turnID {
-			return service.stateLocked(chatID)
-		}
-		return chatState{}, errBusy
-	}
 	provider := service.provider
-	run := provider != nil
-	if run && len(service.running) >= maxActive {
+	if active := service.running[chatID]; active != nil || len(service.queues[chatID]) != 0 {
+		return service.enqueueLocked(chatID, turnID, text, provider)
+	}
+	if provider != nil && len(service.running) >= maxActive {
 		return chatState{}, errCapacity
 	}
-	prompt, added, err := service.board.BeginTurn(chatID, turnID, text, run)
+	if err := service.startLocked(chatID, queuedTurn{ID: turnID, Text: text, provider: provider}); err != nil {
+		return chatState{}, err
+	}
+	service.publishLocked(chatID)
+	return service.stateLocked(chatID)
+}
+
+func (service *Service) enqueueLocked(chatID, turnID, text string, provider agent.Provider) (chatState, error) {
+	state, err := service.stateLocked(chatID)
 	if err != nil {
 		return chatState{}, err
 	}
+	if slices.ContainsFunc(state.Messages, func(message board.Message) bool { return message.ID == turnID }) ||
+		slices.ContainsFunc(state.Queued, func(turn queuedTurn) bool { return turn.ID == turnID }) {
+		return state, nil
+	}
+	if provider == nil {
+		return chatState{}, errBusy
+	}
+	if len(state.Queued) >= maxQueuedPerChat || service.queued >= maxQueuedTotal {
+		return chatState{}, errQueueFull
+	}
+	service.queues[chatID] = append(service.queues[chatID], queuedTurn{ID: turnID, Text: text, provider: provider})
+	service.queued++
+	service.publishLocked(chatID)
+	return service.stateLocked(chatID)
+}
+
+func (service *Service) startLocked(chatID string, turn queuedTurn) error {
+	prompt, added, err := service.board.BeginTurn(chatID, turn.ID, turn.Text, turn.provider != nil)
+	if err != nil {
+		return err
+	}
 	if !added {
-		return service.stateLocked(chatID)
+		return nil
 	}
 	delete(service.failed, chatID)
-	if run {
+	if provider := turn.provider; provider != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), maxRun)
-		entry := &liveTurn{id: turnID, cancel: cancel}
+		entry := &liveTurn{id: turn.ID, cancel: cancel}
 		service.running[chatID] = entry
 		service.recordLocked(provider.Name(), "started", "")
 		service.tasks.Go(func() { service.run(ctx, chatID, entry, prompt, provider) })
+	}
+	return nil
+}
+
+func (service *Service) advanceLocked(chatID string) error {
+	if len(service.queues[chatID]) == 0 || service.running[chatID] != nil {
+		return nil
+	}
+	select {
+	case <-service.done:
+		return errStopping
+	default:
+	}
+	if len(service.running) >= maxActive {
+		return errCapacity
+	}
+	for len(service.queues[chatID]) != 0 && service.running[chatID] == nil {
+		if err := service.startLocked(chatID, service.queues[chatID][0]); err != nil {
+			return err
+		}
+		service.removeQueuedLocked(chatID, 0)
+	}
+	return nil
+}
+
+func (service *Service) removeQueuedLocked(chatID string, index int) {
+	remaining := slices.Delete(service.queues[chatID], index, index+1)
+	if len(remaining) == 0 {
+		delete(service.queues, chatID)
+	} else {
+		service.queues[chatID] = remaining
+	}
+	service.queued--
+}
+
+func (service *Service) resumeQueue(chatID string) (chatState, error) {
+	service.mu.Lock()
+	defer service.mu.Unlock()
+	if err := service.advanceLocked(chatID); err != nil {
+		return chatState{}, err
 	}
 	service.publishLocked(chatID)
 	return service.stateLocked(chatID)
@@ -173,9 +255,12 @@ func (service *Service) run(ctx context.Context, chatID string, entry *liveTurn,
 		if err != nil {
 			service.mu.Lock()
 			log.Printf("AI board tools: %v", err)
-			service.board.FinishTurn(chatID, entry.id, board.TurnFailed, "")
+			saveErr := service.board.FinishTurn(chatID, entry.id, board.TurnFailed, "")
 			delete(service.running, chatID)
 			service.recordLocked(provider.Name(), board.TurnFailed, "board_tools")
+			if saveErr == nil {
+				_ = service.advanceLocked(chatID)
+			}
 			service.publishLocked(chatID)
 			service.mu.Unlock()
 			return
@@ -221,7 +306,8 @@ func (service *Service) run(ctx context.Context, chatID string, entry *liveTurn,
 	if errors.Is(err, agent.ErrAuth) {
 		service.failed[chatID] = turnState{Turn: board.Turn{ID: entry.id, Status: board.TurnFailed}, Problem: "login_required"}
 	}
-	if err := service.board.FinishTurn(chatID, entry.id, status, answer); err != nil {
+	saveErr := service.board.FinishTurn(chatID, entry.id, status, answer)
+	if err := saveErr; err != nil {
 		log.Printf("save AI result: %v", err)
 		if errors.Is(err, board.ErrBoardTooLarge) {
 			// The previous board was already close to its storage limit.
@@ -239,6 +325,9 @@ func (service *Service) run(ctx context.Context, chatID string, entry *liveTurn,
 	} else {
 		service.recordLocked(provider.Name(), status, "")
 	}
+	if saveErr == nil {
+		_ = service.advanceLocked(chatID)
+	}
 	service.publishLocked(chatID)
 }
 
@@ -247,6 +336,11 @@ func (service *Service) cancel(chatID, turnID string) error {
 	defer service.mu.Unlock()
 	if active := service.running[chatID]; active != nil && active.id == turnID {
 		active.cancel()
+		return nil
+	}
+	if index := slices.IndexFunc(service.queues[chatID], func(turn queuedTurn) bool { return turn.ID == turnID }); index != -1 {
+		service.removeQueuedLocked(chatID, index)
+		service.publishLocked(chatID)
 		return nil
 	}
 	return board.ErrTurnNotFound

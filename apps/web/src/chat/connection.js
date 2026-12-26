@@ -70,7 +70,7 @@ export function connectChats(hasChat, visibleChats, applyState, prefix = '') {
       refresh(id)
       throw new Error('このチャットではすでに応答を生成しています')
     }
-    if (response.status === 429) throw new Error('同時実行の上限に達しました')
+    if (response.status === 429) throw new Error('送信予約または同時実行の上限に達しました')
     if (response.status === 413) throw new Error('ボードの保存上限を超えています')
     if (!response.ok) throw new Error('メッセージを保存できませんでした')
     accept(id, await response.json(), epoch)
@@ -83,6 +83,14 @@ export function connectChats(hasChat, visibleChats, applyState, prefix = '') {
     if (!response.ok && response.status !== 404) throw new Error('中断できませんでした')
   }
 
+  async function resumeQueue(id) {
+    const epoch = generation
+    const response = await fetch(`${root}/${encodeURIComponent(id)}/queue/resume`, { method: 'POST' })
+    if (!response.ok) throw new Error('送信予約を再開できませんでした')
+    accept(id, await response.json(), epoch)
+    if (epoch !== generation) refresh(id)
+  }
+
   async function approve(id, turnID, approvalID, optionId) {
     const response = await fetch(`${root}/${encodeURIComponent(id)}/turns/${encodeURIComponent(turnID)}/approval`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -92,5 +100,5 @@ export function connectChats(hasChat, visibleChats, applyState, prefix = '') {
     if (!response.ok) throw new Error('承認の反映を確認できませんでした')
   }
 
-  return { refresh, submit, cancel, approve }
+  return { refresh, submit, cancel, approve, resumeQueue }
 }

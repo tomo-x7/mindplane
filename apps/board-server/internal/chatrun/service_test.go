@@ -33,7 +33,8 @@ func (p controlledProvider) Run(ctx context.Context, _ string, _ *agent.MCPConne
 	}
 }
 
-func TestIndependentTurnsWithCancellationAndReconnect(t *testing.T) {
+func testTranscript(t *testing.T) *board.Store {
+	t.Helper()
 	store, err := board.Open(filepath.Join(t.TempDir(), "board.mindplane"), "")
 	if err != nil {
 		t.Fatal(err)
@@ -47,7 +48,11 @@ func TestIndependentTurnsWithCancellationAndReconnect(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("set up chats: %s", rec.Body)
 	}
+	return store
+}
 
+func TestIndependentTurnsWithCancellationAndReconnect(t *testing.T) {
+	store := testTranscript(t)
 	provider := controlledProvider{ready: make(chan struct{}, 2), finish: make(chan struct{})}
 	service := New(store, provider, nil)
 	defer func() {
@@ -68,8 +73,12 @@ func TestIndependentTurnsWithCancellationAndReconnect(t *testing.T) {
 			t.Fatal("both chats did not run in parallel")
 		}
 	}
-	if _, err := service.submit("chat:1", "request-extra", "again"); err != errBusy {
-		t.Fatalf("second turn in the same chat: %v", err)
+	queued, err := service.submit("chat:1", "request-extra", "again")
+	if err != nil || len(queued.Queued) != 1 || queued.Turn.ID != "request-chat:1" {
+		t.Fatalf("queue turn without interrupting: %+v %v", queued, err)
+	}
+	if err := service.cancel("chat:1", "request-extra"); err != nil {
+		t.Fatal(err)
 	}
 	state, err := service.state("chat:2")
 	if err != nil || state.Turn.Partial != "First part" {
@@ -95,5 +104,52 @@ func TestIndependentTurnsWithCancellationAndReconnect(t *testing.T) {
 			}
 			time.Sleep(5 * time.Millisecond)
 		}
+	}
+}
+
+func TestQueuedTurnsRunInOrderAfterReconnect(t *testing.T) {
+	store := testTranscript(t)
+	provider := controlledProvider{ready: make(chan struct{}, 1), finish: make(chan struct{}, 1)}
+	service := New(store, provider, nil)
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+		defer cancel()
+		service.Stop(ctx)
+	})
+	const chat = "chat:1"
+	for _, id := range []string{"request-one", "request-two", "request-three", "request-two", "request-four"} {
+		if _, err := service.submit(chat, id, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := service.cancel(chat, "request-three"); err != nil {
+		t.Fatal(err)
+	}
+	wanted := []string{"request-one", "request-two", "request-four"}
+	for i, id := range wanted {
+		select {
+		case <-provider.ready:
+		case <-time.After(2 * time.Second):
+			t.Fatalf("queued turn %s did not start", id)
+		}
+		state, err := service.state(chat)
+		if err != nil || state.Turn.ID != id || len(state.Queued) != len(wanted)-i-1 || len(state.Messages) != 2*i+1 {
+			t.Fatalf("reconnected during %s: %+v %v", id, state, err)
+		}
+		provider.finish <- struct{}{}
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		state, err := service.state(chat)
+		if err == nil && state.Turn.Status == board.TurnComplete {
+			if len(state.Messages) != 6 || len(state.Queued) != 0 {
+				t.Fatalf("completed queue: %+v", state)
+			}
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("queue did not complete: %+v %v", state, err)
+		}
+		time.Sleep(5 * time.Millisecond)
 	}
 }

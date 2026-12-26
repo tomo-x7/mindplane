@@ -88,7 +88,7 @@ function messageItem(message, saved = true, userLabel = '自分', extract) {
   return item
 }
 
-export function composer(provider, send, stop, approve) {
+export function composer(provider, send, stop, approve, resumeQueue) {
   const box = document.createElement('div')
   box.className = 'chat-input'
   const status = document.createElement('p')
@@ -128,19 +128,67 @@ export function composer(provider, send, stop, approve) {
   const approvals = document.createElement('section')
   approvals.className = 'chat-approval'
   approvals.hidden = true
-  box.append(status, approvals, form, failure)
+  const queue = document.createElement('section')
+  queue.className = 'chat-queue'
+  queue.setAttribute('aria-label', '送信予約')
+  queue.hidden = true
+  box.append(status, approvals, queue, form, failure)
 
   let pending = false
   let stopping = false
   let running
   let unconfirmed
   let visibleApproval
+  let queuedCount = 0
+  let queueKey
 
-  function update(turn) {
+  function setSubmitState() {
+    submit.disabled = pending || (!provider.enabled && Boolean(running || queuedCount))
+    submit.textContent = !provider.enabled ? '記録' : running || queuedCount ? '送信予約' : '送信'
+  }
+
+  async function changeQueue(control, change) {
+    control.disabled = true
+    failure.hidden = true
+    try {
+      await change()
+    } catch (error) {
+      failure.textContent = error.message
+      failure.hidden = false
+      control.disabled = false
+    }
+  }
+
+  function updateQueue(queued, paused) {
+    const key = JSON.stringify([paused, ...queued.map(({ id }) => id)])
+    if (key === queueKey) return
+    queueKey = key
+    queue.replaceChildren()
+    queue.hidden = queued.length === 0
+    if (!queued.length) return
+    const list = document.createElement('ol')
+    for (const entry of queued) {
+      const row = document.createElement('li')
+      const text = document.createElement('span')
+      text.textContent = entry.text
+      const remove = button('予約を取り消す', () => changeQueue(remove, () => stop(entry.id)))
+      row.append(text, remove)
+      list.append(row)
+    }
+    queue.append(list)
+    if (paused) {
+      const resume = button('送信予約を再開', () => changeQueue(resume, resumeQueue))
+      queue.append(resume)
+    }
+  }
+
+  function update(turn, queued = [], paused = false) {
     const active = turn?.status === 'running'
     if (!active || turn.id !== running) stopping = false
     running = active ? turn.id : undefined
-    submit.disabled = pending || active
+    queuedCount = queued.length
+    updateQueue(queued, paused)
+    setSubmitState()
     cancel.hidden = !active || !provider.cancel
     cancel.disabled = stopping
     const states = {
@@ -184,7 +232,7 @@ export function composer(provider, send, stop, approve) {
   form.addEventListener('submit', async (event) => {
     event.preventDefault()
     const text = input.value.trim()
-    if (!text || pending || running) return
+    if (!text || submit.disabled) return
     if (unconfirmed?.text !== text) unconfirmed = { id: crypto.randomUUID(), text }
     pending = true
     submit.disabled = true
@@ -198,7 +246,7 @@ export function composer(provider, send, stop, approve) {
       failure.hidden = false
     } finally {
       pending = false
-      submit.disabled = Boolean(running)
+      setSubmitState()
     }
   })
   update()
@@ -224,7 +272,7 @@ export function setupChats(chats, views, cards, context, changed, flush, provide
     (id, state) => {
       const chat = chats[id]
       chat.messages = state.messages
-      runs.set(id, state.turn)
+      runs.set(id, state)
       if (selected === id) sidebarView?.()
       for (const { view, update } of mounted.values()) {
         if (view.chatId === id && !view.collapsed) update()
@@ -279,12 +327,13 @@ export function setupChats(chats, views, cards, context, changed, flush, provide
     const input = chat.guestOwner ? null : composer(provider, async (id, text) => {
       if (!await flush()) throw new Error('メッセージ送信前にボードを保存できませんでした')
       await connection.submit(chat.id, id, text)
-    }, (id) => connection.cancel(chat.id, id), (turn, request, option) => connection.approve(chat.id, turn, request, option))
+    }, (id) => connection.cancel(chat.id, id), (turn, request, option) => connection.approve(chat.id, turn, request, option),
+    () => connection.resumeQueue(chat.id))
 
     function update() {
-      const turn = runs.get(chat.id)
-      history.update(chat.messages, turn?.partial)
-      input?.update(turn)
+      const state = runs.get(chat.id)
+      history.update(chat.messages, state?.turn?.partial)
+      input?.update(state?.turn, state?.queued, state?.queuePaused)
     }
     update()
     return { history: history.list, input: input?.box, update }
