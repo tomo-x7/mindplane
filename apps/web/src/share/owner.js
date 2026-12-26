@@ -4,9 +4,11 @@ export function setupSharing(onRevision) {
   const form = document.querySelector('#share-form')
   const result = document.querySelector('#share-result')
   const invite = document.querySelector('#share-url')
+  const qr = document.querySelector('#share-qr')
   const list = dialog.querySelector('ul')
   const notice = dialog.querySelector('[role="alert"]')
   const copy = document.querySelector('#share-copy')
+  const submit = form.querySelector('[type="submit"]')
   form.elements.role.addEventListener('change', () => {
     const allow = form.elements.role.value === 'editor'
     form.elements.allowAI.disabled = !allow
@@ -16,6 +18,25 @@ export function setupSharing(onRevision) {
   function showError(error) {
     notice.textContent = error.message
     notice.hidden = false
+  }
+
+  function clearInvite() {
+    invite.value = ''
+    qr.removeAttribute('src')
+    qr.hidden = true
+    result.hidden = true
+  }
+
+  async function renderQR(url) {
+    try {
+      const { default: QRCode } = await import('qrcode')
+      const image = await QRCode.toDataURL(url, { margin: 4, scale: 6 })
+      if (invite.value !== url || result.hidden) return
+      qr.src = image
+      qr.hidden = false
+    } catch {
+      // The invitation link remains available even if the QR image cannot be rendered.
+    }
   }
 
   const events = new EventSource('/api/share/events')
@@ -43,7 +64,7 @@ export function setupSharing(onRevision) {
           try {
             const response = await fetch(`/api/share/invitations/${encodeURIComponent(info.id)}`, { method: 'DELETE' })
             if (!response.ok && response.status !== 404) throw new Error('共有を終了できませんでした')
-            result.hidden = true
+            clearInvite()
             await refresh()
           } catch (error) {
             showError(error)
@@ -59,6 +80,9 @@ export function setupSharing(onRevision) {
 
   form.addEventListener('submit', async (event) => {
     event.preventDefault()
+    if (submit.disabled) return
+    submit.disabled = true
+    clearInvite()
     notice.hidden = true
     try {
       const response = await fetch('/api/share/invitations', {
@@ -79,9 +103,12 @@ export function setupSharing(onRevision) {
       invite.value = url.toString()
       result.hidden = false
       invite.select()
+      renderQR(invite.value)
       await refresh()
     } catch (error) {
       showError(error)
+    } finally {
+      submit.disabled = false
     }
   })
 

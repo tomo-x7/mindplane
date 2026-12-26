@@ -461,6 +461,13 @@ dialog select {
 
 .device-list { display: grid; gap: .45rem; padding: 0; list-style: none; }
 .device-list li { display: flex; justify-content: space-between; align-items: center; gap: .5rem; }
+
+#share-qr {
+  display: block;
+  inline-size: min(100%, 15rem);
+  block-size: auto;
+  margin-block-start: .6rem;
+}
 #owner-device-dialog output { display: block; overflow-wrap: anywhere; margin-top: .65rem; font: .8rem ui-monospace, monospace; }
 
 #guest-status { color: #375d45; font-size: .78rem; }
