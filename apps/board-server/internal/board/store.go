@@ -155,26 +155,53 @@ func (board *Store) save(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	*next.Revision = *board.state.Revision + 1
-
-	encoded, err := json.Marshal(next)
-	if err != nil {
-		http.Error(w, "could not encode board", http.StatusInternalServerError)
-		return
+	// A snapshot can change chat metadata and layout. Transcript updates come
+	// from the chat API and may have arrived since this browser last read it.
+	for id, chat := range next.Chats {
+		chat.LastTurn = nil
+		if current, ok := board.state.Chats[id]; ok {
+			chat.Messages, chat.LastTurn = current.Messages, current.LastTurn
+		}
+		next.Chats[id] = chat
 	}
-	if len(encoded) > maxBoardSize {
+	for id, chat := range board.state.Chats {
+		if chat.LastTurn != nil && chat.LastTurn.Status == TurnRunning {
+			if _, ok := next.Chats[id]; !ok {
+				http.Error(w, "chat has an active turn", http.StatusConflict)
+				return
+			}
+		}
+	}
+
+	if err := board.commit(next); errors.Is(err, ErrBoardTooLarge) {
 		http.Error(w, "board exceeds size limit", http.StatusRequestEntityTooLarge)
 		return
-	}
-	if err := board.persist(next, encoded); err != nil {
+	} else if err != nil {
 		log.Printf("save board: %v", err)
 		http.Error(w, "could not save board", http.StatusInternalServerError)
 		return
 	}
-	board.state, board.hasFile = next, true
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(struct {
 		Revision uint64 `json:"revision"`
 	}{*next.Revision})
+}
+
+// commit replaces the immutable in-memory state only after a durable file
+// replacement. The caller holds mu across the read, edit and commit.
+func (board *Store) commit(next boardState) error {
+	encoded, err := json.Marshal(next)
+	if err != nil {
+		return err
+	}
+	if len(encoded) > maxBoardSize {
+		return ErrBoardTooLarge
+	}
+	if err := board.persist(next, encoded); err != nil {
+		return err
+	}
+	board.state, board.hasFile = next, true
+	return nil
 }
 
 func (board *Store) persist(next boardState, encoded []byte) error {

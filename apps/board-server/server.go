@@ -1,6 +1,7 @@
 package boardserver
 
 import (
+	"context"
 	"errors"
 	"flag"
 	"fmt"
@@ -8,10 +9,14 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"os/signal"
 	"path/filepath"
+	"syscall"
 	"time"
 
+	"github.com/tomo-x7/mindplane/apps/board-server/internal/agent"
 	"github.com/tomo-x7/mindplane/apps/board-server/internal/board"
+	"github.com/tomo-x7/mindplane/apps/board-server/internal/chatrun"
 )
 
 const defaultBoardPath = "data/board.mindplane"
@@ -22,6 +27,7 @@ func Run(args []string) error {
 	port := flags.Int("port", 3000, "loopback HTTP port")
 	ui := flags.String("ui", "apps/web/dist", "directory containing the built Web UI")
 	boardPath := flags.String("board", defaultBoardPath, "board state file")
+	aiConfig := flags.String("ai-config", "", "path to a trusted local AI provider configuration")
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return nil
@@ -45,12 +51,19 @@ func Run(args []string) error {
 		return err
 	}
 
+	provider, err := agent.Load(*aiConfig)
+	if err != nil {
+		return fmt.Errorf("AI configuration: %w", err)
+	}
+	chats := chatrun.New(store, provider)
+
 	address := fmt.Sprintf("127.0.0.1:%d", *port)
 	localhost := fmt.Sprintf("localhost:%d", *port)
 	origins := map[string]string{address: "http://" + address, localhost: "http://" + localhost}
 	mux := http.NewServeMux()
 	mux.Handle("/api/board", store)
 	mux.HandleFunc("/api/board/archive", store.Download)
+	chats.Register(mux)
 	mux.Handle("/", http.FileServer(http.Dir(*ui)))
 
 	listener, err := net.Listen("tcp4", address)
@@ -65,7 +78,26 @@ func Run(args []string) error {
 		IdleTimeout:       time.Minute,
 	}
 	log.Printf("Mindplane: http://%s", address)
-	return server.Serve(listener)
+	signaled, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	serverError := make(chan error, 1)
+	go func() { serverError <- server.Serve(listener) }()
+	select {
+	case <-signaled.Done():
+		shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		chats.Stop(shutdown)
+		if err := server.Shutdown(shutdown); err != nil {
+			server.Close()
+			return err
+		}
+		return nil
+	case err := <-serverError:
+		shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		chats.Stop(shutdown)
+		return err
+	}
 }
 
 func localOnly(origins map[string]string, next http.Handler) http.Handler {

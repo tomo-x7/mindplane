@@ -1,0 +1,240 @@
+package chatrun
+
+import (
+	"context"
+	"errors"
+	"log"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/tomo-x7/mindplane/apps/board-server/internal/agent"
+	"github.com/tomo-x7/mindplane/apps/board-server/internal/board"
+)
+
+const (
+	maxActive = 4
+	maxRun    = 5 * time.Minute
+)
+
+var (
+	errBusy          = errors.New("chat already has an active turn")
+	errCapacity      = errors.New("maximum simultaneous turns reached")
+	errStopping      = errors.New("chat service is stopping")
+	errResponseLimit = errors.New("provider response exceeds transcript limit")
+)
+
+type liveTurn struct {
+	id       string
+	cancel   context.CancelFunc
+	partial  strings.Builder
+	lastSent time.Time
+}
+
+type turnState struct {
+	board.Turn
+	Partial string `json:"partial,omitempty"`
+	Problem string `json:"problem,omitempty"`
+}
+
+type chatState struct {
+	Messages []board.Message `json:"messages"`
+	Turn     *turnState      `json:"turn"`
+	Sequence uint64          `json:"sequence"`
+}
+
+// Service owns work that continues independently of the browser request.
+type Service struct {
+	board    *board.Store
+	provider agent.Provider
+
+	mu       sync.Mutex
+	running  map[string]*liveTurn
+	failed   map[string]turnState
+	watchers map[chan string]struct{}
+	sequence uint64
+	done     chan struct{}
+	tasks    sync.WaitGroup
+}
+
+func New(store *board.Store, provider agent.Provider) *Service {
+	return &Service{
+		board: store, provider: provider, running: make(map[string]*liveTurn),
+		failed: make(map[string]turnState), watchers: make(map[chan string]struct{}), done: make(chan struct{}),
+	}
+}
+
+func (service *Service) state(id string) (chatState, error) {
+	service.mu.Lock()
+	defer service.mu.Unlock()
+	return service.stateLocked(id)
+}
+
+func (service *Service) stateLocked(id string) (chatState, error) {
+	saved, err := service.board.Chat(id)
+	if err != nil {
+		return chatState{}, err
+	}
+	state := chatState{Messages: saved.Messages, Sequence: service.sequence}
+	switch {
+	case saved.Turn == nil:
+	case service.running[id] != nil:
+		state.Turn = &turnState{Turn: *saved.Turn, Partial: service.running[id].partial.String()}
+	case service.failed[id].ID == saved.Turn.ID:
+		failed := service.failed[id]
+		state.Turn = &failed
+	case saved.Turn.Status == board.TurnRunning:
+		state.Turn = &turnState{Turn: board.Turn{ID: saved.Turn.ID, Status: "interrupted"}, Problem: "server_restarted"}
+	default:
+		state.Turn = &turnState{Turn: *saved.Turn}
+	}
+	return state, nil
+}
+
+func (service *Service) submit(chatID, turnID, text string) (chatState, error) {
+	service.mu.Lock()
+	defer service.mu.Unlock()
+
+	select {
+	case <-service.done:
+		return chatState{}, errStopping
+	default:
+	}
+	if active := service.running[chatID]; active != nil {
+		if active.id == turnID {
+			return service.stateLocked(chatID)
+		}
+		return chatState{}, errBusy
+	}
+	run := service.provider != nil
+	if run && len(service.running) >= maxActive {
+		return chatState{}, errCapacity
+	}
+	prompt, added, err := service.board.BeginTurn(chatID, turnID, text, run)
+	if err != nil {
+		return chatState{}, err
+	}
+	if !added {
+		return service.stateLocked(chatID)
+	}
+	delete(service.failed, chatID)
+	if run {
+		ctx, cancel := context.WithTimeout(context.Background(), maxRun)
+		entry := &liveTurn{id: turnID, cancel: cancel}
+		service.running[chatID] = entry
+		service.tasks.Go(func() { service.run(ctx, chatID, entry, prompt) })
+	}
+	service.publishLocked(chatID)
+	return service.stateLocked(chatID)
+}
+
+func (service *Service) run(ctx context.Context, chatID string, entry *liveTurn, prompt string) {
+	defer entry.cancel()
+	err := service.provider.Run(ctx, prompt, func(text string) error {
+		service.mu.Lock()
+		defer service.mu.Unlock()
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if len(text) > board.MaxMessageBytes-entry.partial.Len() {
+			return errResponseLimit
+		}
+		entry.partial.WriteString(text)
+		if time.Since(entry.lastSent) >= 90*time.Millisecond {
+			entry.lastSent = time.Now()
+			service.publishLocked(chatID)
+		}
+		return nil
+	})
+
+	service.mu.Lock()
+	defer service.mu.Unlock()
+
+	status := board.TurnComplete
+	switch {
+	case errors.Is(ctx.Err(), context.Canceled), errors.Is(err, context.Canceled):
+		status = board.TurnCanceled
+	case err != nil, ctx.Err() != nil, strings.TrimSpace(entry.partial.String()) == "":
+		status = board.TurnFailed
+		if err != nil {
+			log.Printf("AI turn failed: %v", err)
+		}
+	}
+
+	answer := entry.partial.String()
+	if errors.Is(err, agent.ErrAuth) {
+		service.failed[chatID] = turnState{Turn: board.Turn{ID: entry.id, Status: board.TurnFailed}, Problem: "login_required"}
+	}
+	if err := service.board.FinishTurn(chatID, entry.id, status, answer); err != nil {
+		log.Printf("save AI result: %v", err)
+		if errors.Is(err, board.ErrBoardTooLarge) {
+			// The previous board was already close to its storage limit.
+			if err := service.board.FinishTurn(chatID, entry.id, board.TurnFailed, ""); err != nil {
+				log.Printf("save AI turn status: %v", err)
+			}
+		}
+		service.failed[chatID] = turnState{
+			Turn: board.Turn{ID: entry.id, Status: board.TurnFailed}, Partial: answer, Problem: "save_failed",
+		}
+	}
+	delete(service.running, chatID)
+	service.publishLocked(chatID)
+}
+
+func (service *Service) cancel(chatID, turnID string) error {
+	service.mu.Lock()
+	defer service.mu.Unlock()
+	if active := service.running[chatID]; active != nil && active.id == turnID {
+		active.cancel()
+		return nil
+	}
+	return board.ErrTurnNotFound
+}
+
+func (service *Service) subscribe() (chan string, func()) {
+	service.mu.Lock()
+	defer service.mu.Unlock()
+	updates := make(chan string, 16)
+	service.watchers[updates] = struct{}{}
+	return updates, func() {
+		service.mu.Lock()
+		defer service.mu.Unlock()
+		delete(service.watchers, updates)
+	}
+}
+
+func (service *Service) publishLocked(id string) {
+	service.sequence++
+	for watcher := range service.watchers {
+		select {
+		case watcher <- id:
+		default:
+			// Force a stalled client to reconnect and reload the latest state.
+			delete(service.watchers, watcher)
+			close(watcher)
+		}
+	}
+}
+
+func (service *Service) Stop(ctx context.Context) {
+	service.mu.Lock()
+	select {
+	case <-service.done:
+	default:
+		close(service.done)
+	}
+	for _, turn := range service.running {
+		turn.cancel()
+	}
+	service.mu.Unlock()
+
+	finished := make(chan struct{})
+	go func() {
+		service.tasks.Wait()
+		close(finished)
+	}()
+	select {
+	case <-finished:
+	case <-ctx.Done():
+	}
+}

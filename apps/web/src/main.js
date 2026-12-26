@@ -4,6 +4,7 @@ import './style.css'
 import { canvasCards } from './board/canvas-cards.js'
 import { setupCharts } from './board/charts.js'
 import { setupChats } from './chat/chats.js'
+import { loadProvider } from './chat/connection.js'
 import { setupContext } from './chat/context.js'
 import { setupFrames } from './board/frames.js'
 
@@ -21,6 +22,7 @@ function showStatus(message, state, retryAction) {
 async function openBoard() {
   showStatus('ボードを読み込み中', 'pending')
   let initial
+  const loadingProvider = loadProvider()
   try {
     const response = await fetch(endpoint, { cache: 'no-store' })
     if (!response.ok) throw new Error('Could not load board')
@@ -42,16 +44,24 @@ async function openBoard() {
   let revision = initial.revision
   let changes = 0
   let savedChanges = 0
-  let saving = false
+  let inFlight
   let conflict = false
   let timer
 
-  async function save() {
-    if (saving || conflict || changes === savedChanges) return
-    saving = true
+  function save() {
+    if (inFlight) return inFlight
+    if (conflict) return Promise.resolve(false)
+    if (changes === savedChanges) return Promise.resolve(true)
     const savingChanges = changes
     showStatus('保存中', 'pending')
+    inFlight = persist(savingChanges).finally(() => {
+      inFlight = undefined
+      if (!conflict && changes > savingChanges) scheduleSave()
+    })
+    return inFlight
+  }
 
+  async function persist(savingChanges) {
     try {
       const response = await fetch(endpoint, {
         method: 'PUT',
@@ -69,23 +79,30 @@ async function openBoard() {
       if (response.status === 409) {
         conflict = true
         showStatus('別のタブで更新されました。再読み込みが必要です', 'error')
-        return
+        return false
       }
       if (response.status === 413) {
         showStatus('ボードが保存上限を超えています', 'error')
-        return
+        return false
       }
       if (!response.ok) throw new Error('Could not save board')
       const saved = await response.json()
       revision = saved.revision
       savedChanges = savingChanges
       if (changes === savedChanges) showStatus('保存済み', 'saved')
+      return true
     } catch {
       showStatus('ボードを保存できませんでした', 'error', save)
-    } finally {
-      saving = false
-      if (!conflict && changes > savingChanges) scheduleSave()
+      return false
     }
+  }
+
+  async function flush() {
+    while (changes !== savedChanges) {
+      clearTimeout(timer)
+      if (!await save()) return false
+    }
+    return !conflict
   }
 
   function scheduleSave() {
@@ -97,7 +114,7 @@ async function openBoard() {
     context.scheduleRefresh()
     changes++
     if (conflict) return
-    if (!saving) showStatus('未保存の変更', 'pending')
+    if (!inFlight) showStatus('未保存の変更', 'pending')
     scheduleSave()
   }
 
@@ -106,7 +123,7 @@ async function openBoard() {
   const cards = canvasCards(editor, document.querySelector('#cards'))
   setupCharts(initial.objects, cards, changed)
   setupFrames(initial.objects, cards, changed)
-  setupChats(initial.chats, initial.views, cards, context, changed)
+  setupChats(initial.chats, initial.views, cards, context, changed, flush, await loadingProvider)
   cards.fit()
   document.querySelector('#zoom-to-content').addEventListener('click', cards.fit)
   document.querySelector('.actions').hidden = false

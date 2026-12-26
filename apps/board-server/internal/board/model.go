@@ -68,9 +68,10 @@ type chatView struct {
 type boardChat struct {
 	ID         string             `json:"id"`
 	Title      string             `json:"title"`
-	Messages   []chatMessage      `json:"messages"`
+	Messages   []Message          `json:"messages"`
 	SourceChat string             `json:"sourceChatId,omitempty"`
 	References []contextReference `json:"references,omitempty"`
+	LastTurn   *Turn              `json:"lastTurn,omitempty"`
 }
 
 type contextReference struct {
@@ -86,7 +87,9 @@ type contextSnapshot struct {
 	Value json.RawMessage `json:"value"`
 }
 
-type chatMessage struct {
+// Message is a saved entry in a chat transcript.
+type Message struct {
+	ID   string `json:"id,omitempty"`
 	Role string `json:"role"`
 	Text string `json:"text"`
 }
@@ -218,7 +221,7 @@ func (state boardState) validate() error {
 				return errors.New("unsupported context reference mode")
 			}
 		}
-		if !validMessages(chat.Messages) {
+		if !validMessages(chat.Messages) || (chat.LastTurn != nil && !chat.LastTurn.valid()) {
 			return errors.New("invalid chat messages")
 		}
 	}
@@ -267,14 +270,14 @@ func (ref contextReference) validSnapshot() bool {
 			value.Shape.ID == ref.TargetID && value.Shape.TypeName == "shape"
 	case "chat":
 		var value struct {
-			Messages []chatMessage `json:"messages"`
+			Messages []Message `json:"messages"`
 		}
 		return json.Unmarshal(snapshot.Value, &value) == nil && validMessages(value.Messages)
 	}
 	return false
 }
 
-func validMessages(messages []chatMessage) bool {
+func validMessages(messages []Message) bool {
 	if messages == nil {
 		return false
 	}

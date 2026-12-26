@@ -1,0 +1,141 @@
+package agent
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+)
+
+func (provider *stdioProvider) codex(ctx context.Context, conn *rpc, dir, prompt string, emit func(string) error) error {
+	var threadID string
+	var turnID string
+	var status string
+	var errorInfo json.RawMessage
+	var streamed bool
+	handle := func(msg rpcMessage) error {
+		if len(msg.ID) != 0 && msg.Method != "" {
+			switch msg.Method {
+			case "item/commandExecution/requestApproval", "item/fileChange/requestApproval":
+				return conn.reject(ctx, msg, map[string]string{"decision": "decline"})
+			default:
+				return conn.reject(ctx, msg, nil)
+			}
+		}
+		switch msg.Method {
+		case "item/agentMessage/delta":
+			var event struct {
+				ThreadID string `json:"threadId"`
+				Delta    string `json:"delta"`
+			}
+			if err := json.Unmarshal(msg.Params, &event); err != nil {
+				return err
+			}
+			if threadID != "" && event.ThreadID == threadID && event.Delta != "" {
+				streamed = true
+				return emit(event.Delta)
+			}
+		case "item/completed":
+			var event struct {
+				ThreadID string `json:"threadId"`
+				Item     struct {
+					Type string `json:"type"`
+					Text string `json:"text"`
+				} `json:"item"`
+			}
+			if err := json.Unmarshal(msg.Params, &event); err != nil {
+				return err
+			}
+			if threadID != "" && event.ThreadID == threadID && !streamed && event.Item.Type == "agentMessage" {
+				return emit(event.Item.Text)
+			}
+		case "turn/completed":
+			var event struct {
+				ThreadID string `json:"threadId"`
+				Turn     struct {
+					Status string `json:"status"`
+					Error  *struct {
+						Info json.RawMessage `json:"codexErrorInfo"`
+					} `json:"error"`
+				} `json:"turn"`
+			}
+			if err := json.Unmarshal(msg.Params, &event); err != nil {
+				return err
+			}
+			if threadID != "" && event.ThreadID == threadID {
+				status = event.Turn.Status
+				if event.Turn.Error != nil {
+					errorInfo = event.Turn.Error.Info
+				}
+			}
+		}
+		return nil
+	}
+
+	var initialized json.RawMessage
+	if err := conn.call(ctx, "initialize", map[string]any{
+		"clientInfo": map[string]string{"name": "mindplane", "title": "Mindplane", "version": "0.1.0"},
+	}, &initialized, handle); err != nil {
+		return err
+	}
+	if err := conn.notification(ctx, "initialized", nil); err != nil {
+		return err
+	}
+	params := map[string]any{
+		"cwd": dir, "sandbox": "read-only", "approvalPolicy": "never", "ephemeral": true,
+		"developerInstructions": chatInstructions,
+		"config":                map[string]any{"web_search": "disabled"},
+	}
+	if provider.Model != "" {
+		params["model"] = provider.Model
+	}
+	var thread struct {
+		Thread struct {
+			ID string `json:"id"`
+		} `json:"thread"`
+	}
+	if err := conn.call(ctx, "thread/start", params, &thread, handle); err != nil {
+		return err
+	}
+	threadID = thread.Thread.ID
+	if threadID == "" {
+		return errors.New("Codex returned no thread ID")
+	}
+
+	var turn struct {
+		Turn struct {
+			ID string `json:"id"`
+		} `json:"turn"`
+	}
+	err := conn.call(ctx, "turn/start", map[string]any{
+		"threadId": threadID, "input": []map[string]string{{"type": "text", "text": prompt}},
+	}, &turn, handle)
+	turnID = turn.Turn.ID
+	for err == nil && status == "" {
+		var msg rpcMessage
+		msg, err = conn.next(ctx)
+		if err == nil {
+			err = handle(msg)
+		}
+	}
+	if ctx.Err() != nil {
+		if turnID != "" {
+			conn.interrupt("turn/interrupt", map[string]string{"threadId": threadID, "turnId": turnID}, true)
+		}
+		return ctx.Err()
+	}
+	if err != nil {
+		return err
+	}
+	switch status {
+	case "completed":
+		return nil
+	case "interrupted":
+		return context.Canceled
+	default:
+		if bytes.Equal(errorInfo, []byte(`"unauthorized"`)) {
+			return ErrAuth
+		}
+		return errors.New("Codex turn failed")
+	}
+}

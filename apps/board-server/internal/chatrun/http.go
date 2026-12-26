@@ -1,0 +1,164 @@
+package chatrun
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"mime"
+	"net/http"
+	"regexp"
+	"strings"
+	"time"
+
+	"github.com/tomo-x7/mindplane/apps/board-server/internal/board"
+)
+
+var submissionID = regexp.MustCompile(`^[A-Za-z0-9_-]{8,128}$`)
+
+func (service *Service) Register(mux *http.ServeMux) {
+	mux.HandleFunc("GET /api/ai", service.info)
+	mux.HandleFunc("GET /api/chats/{chat}", service.read)
+	mux.HandleFunc("POST /api/chats/{chat}/turns", service.start)
+	mux.HandleFunc("DELETE /api/chats/{chat}/turns/{turn}", service.stop)
+	mux.HandleFunc("GET /api/chat-events", service.events)
+}
+
+func (service *Service) info(w http.ResponseWriter, r *http.Request) {
+	info := struct {
+		Enabled bool   `json:"enabled"`
+		Name    string `json:"name,omitempty"`
+		Cancel  bool   `json:"cancel"`
+	}{}
+	if service.provider != nil {
+		info.Enabled, info.Name, info.Cancel = true, service.provider.Name(), true
+	}
+	writeJSON(w, http.StatusOK, info)
+}
+
+func (service *Service) read(w http.ResponseWriter, r *http.Request) {
+	state, err := service.state(r.PathValue("chat"))
+	if err != nil {
+		chatError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, state)
+}
+
+func (service *Service) start(w http.ResponseWriter, r *http.Request) {
+	media, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if err != nil || media != "application/json" {
+		http.Error(w, "expected application/json", http.StatusUnsupportedMediaType)
+		return
+	}
+	var submission struct {
+		ID   string `json:"id"`
+		Text string `json:"text"`
+	}
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&submission); err != nil {
+		var size *http.MaxBytesError
+		if errors.As(err, &size) {
+			http.Error(w, "message exceeds size limit", http.StatusRequestEntityTooLarge)
+			return
+		}
+		http.Error(w, "invalid chat submission", http.StatusBadRequest)
+		return
+	}
+	var extra json.RawMessage
+	if err := decoder.Decode(&extra); err != io.EOF {
+		http.Error(w, "expected one chat submission", http.StatusBadRequest)
+		return
+	}
+	submission.Text = strings.TrimSpace(submission.Text)
+	if !submissionID.MatchString(submission.ID) || submission.Text == "" || len(submission.Text) > 32<<10 {
+		http.Error(w, "invalid submission ID or message length", http.StatusBadRequest)
+		return
+	}
+	state, err := service.submit(r.PathValue("chat"), submission.ID, submission.Text)
+	if err != nil {
+		chatError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusAccepted, state)
+}
+
+func (service *Service) stop(w http.ResponseWriter, r *http.Request) {
+	if err := service.cancel(r.PathValue("chat"), r.PathValue("turn")); err != nil {
+		chatError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusAccepted)
+}
+
+func (service *Service) events(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		w.Header().Set("Allow", http.MethodGet)
+		w.WriteHeader(http.StatusMethodNotAllowed)
+		return
+	}
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("X-Accel-Buffering", "no")
+	writer := http.NewResponseController(w)
+	send := func(data string) error {
+		writer.SetWriteDeadline(time.Now().Add(5 * time.Second))
+		if _, err := io.WriteString(w, data); err != nil {
+			return err
+		}
+		return writer.Flush()
+	}
+
+	changes, unsubscribe := service.subscribe()
+	defer unsubscribe()
+	if err := send(": connected\n\n"); err != nil {
+		return
+	}
+	ping := time.NewTicker(12 * time.Second)
+	defer ping.Stop()
+	for {
+		select {
+		case id, ok := <-changes:
+			if !ok {
+				return
+			}
+			data, _ := json.Marshal(id)
+			if err := send(fmt.Sprintf("data: %s\n\n", data)); err != nil {
+				return
+			}
+		case <-ping.C:
+			if err := send(": keepalive\n\n"); err != nil {
+				return
+			}
+		case <-r.Context().Done():
+			return
+		case <-service.done:
+			return
+		}
+	}
+}
+
+func writeJSON(w http.ResponseWriter, status int, value any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(status)
+	json.NewEncoder(w).Encode(value)
+}
+
+func chatError(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, board.ErrChatNotFound), errors.Is(err, board.ErrTurnNotFound):
+		http.Error(w, "chat or turn not found", http.StatusNotFound)
+	case errors.Is(err, errBusy):
+		http.Error(w, "chat already has an active turn", http.StatusConflict)
+	case errors.Is(err, errCapacity):
+		http.Error(w, "maximum simultaneous turns reached", http.StatusTooManyRequests)
+	case errors.Is(err, board.ErrBoardTooLarge):
+		http.Error(w, "board exceeds size limit", http.StatusRequestEntityTooLarge)
+	case errors.Is(err, errStopping):
+		http.Error(w, "chat service is stopping", http.StatusServiceUnavailable)
+	default:
+		http.Error(w, "could not save chat", http.StatusInternalServerError)
+	}
+}

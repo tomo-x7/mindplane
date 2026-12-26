@@ -1,3 +1,5 @@
+import { connectChats } from './connection.js'
+
 const chatTransfer = 'application/x-mindplane-chat'
 
 function button(label, onClick) {
@@ -8,48 +10,134 @@ function button(label, onClick) {
   return element
 }
 
-function transcript(messages) {
+function transcript() {
   const list = document.createElement('ol')
   list.className = 'transcript'
   list.setAttribute('aria-label', '会話履歴')
-  for (const message of messages) {
-    const item = document.createElement('li')
-    item.dataset.role = message.role
-    const author = document.createElement('span')
-    author.className = 'author'
-    author.textContent = message.role === 'assistant' ? 'AI' : '自分'
-    const text = document.createElement('p')
-    text.textContent = message.text
-    item.append(author, text)
-    list.append(item)
+  let previous = []
+  const draft = messageItem({ role: 'assistant', text: '' })
+  draft.classList.add('streaming-message')
+
+  function update(messages, partial) {
+    const pinned = list.scrollHeight - list.clientHeight - list.scrollTop < 55
+    if (messages.length < previous.length || (
+      previous.length > 0 && previous.at(-1).text !== messages[previous.length - 1]?.text
+    )) {
+      list.replaceChildren()
+      previous = []
+    }
+    for (const message of messages.slice(previous.length)) {
+      list.insertBefore(messageItem(message), draft.parentNode === list ? draft : null)
+    }
+    previous = messages
+    if (partial) {
+      draft.querySelector('p').textContent = partial
+      if (draft.parentNode !== list) list.append(draft)
+    } else {
+      draft.remove()
+    }
+    if (pinned) list.scrollTop = list.scrollHeight
   }
-  return list
+
+  return { list, update }
 }
 
-function composer(onSubmit) {
+function messageItem(message) {
+  const item = document.createElement('li')
+  item.dataset.role = message.role
+  const author = document.createElement('span')
+  author.className = 'author'
+  author.textContent = message.role === 'assistant' ? 'AI' : '自分'
+  const text = document.createElement('p')
+  text.textContent = message.text
+  item.append(author, text)
+  return item
+}
+
+function composer(provider, send, stop) {
+  const box = document.createElement('div')
+  box.className = 'chat-input'
+  const status = document.createElement('p')
+  status.className = 'provider-status'
+  status.setAttribute('role', 'status')
   const form = document.createElement('form')
   form.className = 'chat-composer'
   const input = document.createElement('textarea')
   input.rows = 2
   input.maxLength = 8000
   input.required = true
-  input.placeholder = 'メッセージを記録'
+  input.placeholder = provider.enabled ? 'AI にメッセージを送信' : 'メッセージを記録'
   input.setAttribute('aria-label', input.placeholder)
   const submit = document.createElement('button')
   submit.type = 'submit'
-  submit.textContent = '記録'
-  form.append(input, submit)
-  form.addEventListener('submit', (event) => {
-    event.preventDefault()
-    const message = input.value.trim()
-    if (!message) return
-    input.value = ''
-    onSubmit(message)
+  submit.textContent = provider.enabled ? '送信' : '記録'
+  const cancel = button('中断', async () => {
+    if (!running || stopping) return
+    stopping = true
+    cancel.disabled = true
+    try {
+      await stop(running)
+    } catch {
+      status.textContent = '中断できませんでした'
+      stopping = false
+      cancel.disabled = false
+    }
   })
-  return form
+  cancel.hidden = true
+  const failure = document.createElement('p')
+  failure.className = 'chat-error'
+  failure.setAttribute('role', 'alert')
+  failure.hidden = true
+  form.append(input, submit, cancel)
+  box.append(status, form, failure)
+
+  let pending = false
+  let stopping = false
+  let running
+  let unconfirmed
+
+  function update(turn) {
+    const active = turn?.status === 'running'
+    if (!active || turn.id !== running) stopping = false
+    running = active ? turn.id : undefined
+    submit.disabled = pending || active
+    cancel.hidden = !active || !provider.cancel
+    cancel.disabled = stopping
+    const states = {
+      running: 'AI 実行中',
+      canceled: 'AI の応答を中断しました',
+      interrupted: 'サーバー再起動時に実行を終了しました',
+      failed: 'AI の応答を取得できませんでした',
+    }
+    const problems = { save_failed: 'AI の応答を保存できませんでした', login_required: 'AI プロバイダーの認証を更新してください' }
+    status.textContent = problems[turn?.problem] ?? states[turn?.status] ?? (provider.enabled ? `${provider.name} 接続` : 'AI 未接続')
+  }
+
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault()
+    const text = input.value.trim()
+    if (!text || pending || running) return
+    if (unconfirmed?.text !== text) unconfirmed = { id: crypto.randomUUID(), text }
+    pending = true
+    submit.disabled = true
+    failure.hidden = true
+    try {
+      await send(unconfirmed.id, text)
+      if (input.value.trim() === text) input.value = ''
+      unconfirmed = undefined
+    } catch (error) {
+      failure.textContent = error instanceof TypeError ? 'サーバーに接続できませんでした' : error.message
+      failure.hidden = false
+    } finally {
+      pending = false
+      submit.disabled = Boolean(running)
+    }
+  })
+  update()
+  return { box, update }
 }
 
-export function setupChats(chats, views, cards, context, changed) {
+export function setupChats(chats, views, cards, context, changed, flush, provider) {
   const sidebar = document.querySelector('#chat-panel')
   const toggle = document.querySelector('#toggle-chats')
   const list = document.querySelector('#chat-list')
@@ -58,7 +146,25 @@ export function setupChats(chats, views, cards, context, changed) {
   const newTitle = document.querySelector('#new-chat-title')
   const surface = document.querySelector('#surface')
   const mounted = new Map()
+  const runs = new Map()
   let selected
+  let sidebarView
+
+  const connection = connectChats(
+    (id) => Object.hasOwn(chats, id),
+    () => new Set([selected, ...[...mounted.values()].map(({ view }) => view.chatId)].filter(Boolean)),
+    (id, state) => {
+      const chat = chats[id]
+      chat.messages = state.messages
+      runs.set(id, state.turn)
+      if (selected === id) sidebarView?.()
+      for (const { view, update } of mounted.values()) {
+        if (view.chatId === id && !view.collapsed) update()
+      }
+      context.scheduleRefresh()
+      cards.scheduleLayout()
+    },
+  )
 
   function showSidebar(open) {
     sidebar.hidden = !open
@@ -100,6 +206,22 @@ export function setupChats(chats, views, cards, context, changed) {
     open(id)
   }
 
+  function conversation(chat) {
+    const history = transcript()
+    const input = composer(provider, async (id, text) => {
+      if (!await flush()) throw new Error('メッセージ送信前にボードを保存できませんでした')
+      await connection.submit(chat.id, id, text)
+    }, (id) => connection.cancel(chat.id, id))
+
+    function update() {
+      const turn = runs.get(chat.id)
+      history.update(chat.messages, turn?.partial)
+      input.update(turn)
+    }
+    update()
+    return { history: history.list, input: input.box, update }
+  }
+
   function open(id, reveal = true) {
     selected = id
     if (reveal) showSidebar(true)
@@ -107,31 +229,14 @@ export function setupChats(chats, views, cards, context, changed) {
     const chat = chats[id]
     const heading = document.createElement('h2')
     heading.textContent = chat.title
-    const provider = document.createElement('p')
-    provider.className = 'provider-status'
-    provider.textContent = 'AI 未接続'
     const fork = button('フォーク', () => addChat(`${chat.title.slice(0, 110)} のフォーク`, chat))
     const controls = document.createElement('div')
     controls.className = 'chat-controls'
-    controls.append(provider, fork)
-    current.replaceChildren(heading, controls, context.panel(chat), transcript(chat.messages), composer((text) => record(chat, text)))
-  }
-
-  function refreshTranscript(container, messages) {
-    const old = container.querySelector('.transcript')
-    const next = transcript(messages)
-    old.replaceWith(next)
-    next.scrollTop = next.scrollHeight
-  }
-
-  function record(chat, text) {
-    chat.messages.push({ role: 'user', text })
-    if (selected === chat.id) refreshTranscript(current, chat.messages)
-    for (const { card, view } of mounted.values()) {
-      if (view.chatId === chat.id && !view.collapsed) refreshTranscript(card, chat.messages)
-    }
-    cards.scheduleLayout()
-    changed()
+    controls.append(fork)
+    const view = conversation(chat)
+    current.replaceChildren(heading, controls, context.panel(chat), view.history, view.input)
+    sidebarView = view.update
+    connection.refresh(id)
   }
 
   function mount(view) {
@@ -159,23 +264,22 @@ export function setupChats(chats, views, cards, context, changed) {
     header.append(handle, openInSidebar, collapse, remove)
     const body = document.createElement('div')
     body.className = 'chat-body'
+    const content = conversation(chat)
+    body.append(content.history, content.input)
     card.append(header, body)
 
     function refreshCard() {
       collapse.textContent = view.collapsed ? '展開' : '折りたたむ'
       collapse.setAttribute('aria-expanded', String(!view.collapsed))
       body.hidden = view.collapsed
-      if (view.collapsed) {
-        body.replaceChildren()
-      } else {
-        body.replaceChildren(transcript(chat.messages), composer((text) => record(chat, text)))
-        const history = body.querySelector('.transcript')
-        history.scrollTop = history.scrollHeight
+      if (!view.collapsed) {
+        content.update()
+        connection.refresh(chat.id)
       }
       cards.scheduleLayout()
     }
 
-    mounted.set(view.id, { view, card })
+    mounted.set(view.id, { view, update: content.update })
     cards.mount(view.id, card, view, handle, changed)
     refreshCard()
   }
