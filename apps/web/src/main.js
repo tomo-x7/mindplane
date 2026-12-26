@@ -7,6 +7,8 @@ import { setupChats } from './chat/chats.js'
 import { loadProvider } from './chat/connection.js'
 import { setupContext } from './chat/context.js'
 import { setupFrames } from './board/frames.js'
+import { applyToolEdit, mergeToolEdit } from './board/sync.js'
+import { captureViewport } from './board/capture.js'
 
 const status = document.querySelector('#status')
 const retry = document.querySelector('#retry')
@@ -42,6 +44,11 @@ async function openBoard() {
   showStatus('保存済み', 'saved')
 
   let revision = initial.revision
+  let base = structuredClone(initial)
+  let syncing
+  let toolRevision = 0
+  let toolChange
+  const undo = document.querySelector('#undo-ai-edit')
   let changes = 0
   let savedChanges = 0
   let inFlight
@@ -50,6 +57,7 @@ async function openBoard() {
 
   function save() {
     if (inFlight) return inFlight
+    if (syncing) return syncing.then((result) => result && save())
     if (conflict) return Promise.resolve(false)
     if (changes === savedChanges) return Promise.resolve(true)
     const savingChanges = changes
@@ -57,24 +65,18 @@ async function openBoard() {
     inFlight = persist(savingChanges).finally(() => {
       inFlight = undefined
       if (!conflict && changes > savingChanges) scheduleSave()
+      showUndo()
     })
     return inFlight
   }
 
   async function persist(savingChanges) {
     try {
+      const body = JSON.stringify(localSnapshot())
       const response = await fetch(endpoint, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          version: initial.version,
-          revision,
-          drawing: store.getSnapshot(),
-          objects: initial.objects,
-          views: initial.views,
-          chats: initial.chats,
-          memory: initial.memory,
-        }),
+        body,
       })
       if (response.status === 409) {
         conflict = true
@@ -88,7 +90,10 @@ async function openBoard() {
       if (!response.ok) throw new Error('Could not save board')
       const saved = await response.json()
       revision = saved.revision
+      base = JSON.parse(body)
+      base.revision = revision
       savedChanges = savingChanges
+      showUndo()
       if (changes === savedChanges) showStatus('保存済み', 'saved')
       return true
     } catch {
@@ -97,7 +102,68 @@ async function openBoard() {
     }
   }
 
+  function localSnapshot() {
+    return {
+      version: initial.version, revision, drawing: store.getSnapshot(),
+      objects: initial.objects, views: initial.views, chats: initial.chats, memory: initial.memory,
+    }
+  }
+
+  function showUndo() {
+    undo.hidden = !toolChange?.undo || toolChange.revision !== revision
+    undo.disabled = changes !== savedChanges || Boolean(inFlight) || Boolean(syncing)
+  }
+
+  function syncToolEdit() {
+    if (syncing || toolRevision <= revision) return
+    syncing = drainToolEdits().finally(() => {
+      syncing = undefined
+      showUndo()
+      if (!conflict && changes !== savedChanges) scheduleSave()
+    })
+  }
+
+  async function drainToolEdits() {
+    while (toolRevision > revision) {
+      if (!await readToolEdit()) return false
+    }
+    return true
+  }
+
+  async function readToolEdit() {
+    clearTimeout(timer)
+    if (inFlight) await inFlight
+    if (toolRevision <= revision) return true
+    try {
+      const response = await fetch(endpoint, { cache: 'no-store' })
+      if (!response.ok) throw new Error('Board snapshot unavailable')
+      const remote = await response.json()
+      const merged = mergeToolEdit(base, localSnapshot(), remote)
+      if (!merged) {
+        conflict = true
+        showStatus('別の編集と競合しました。再読み込みが必要です', 'error')
+        return false
+      }
+      applyToolEdit(store, initial, merged)
+      revision = remote.revision
+      base = remote
+      conflict = false
+      syncCharts()
+      syncFrames()
+      context.scheduleRefresh()
+      const state = document.querySelector('#ai-board-status')
+      state.textContent = toolChange?.undo ? 'AI 編集を反映しました' : 'AI 編集を元に戻しました'
+      state.hidden = false
+      if (changes === savedChanges) showStatus('保存済み', 'saved')
+      return true
+    } catch {
+      showStatus('AI 編集を読み込めませんでした', 'error', syncToolEdit)
+      return false
+    }
+  }
+
   async function flush() {
+    if (syncing && !await syncing) return false
     while (changes !== savedChanges) {
       clearTimeout(timer)
       if (!await save()) return false
@@ -113,6 +179,7 @@ async function openBoard() {
   function changed() {
     context.scheduleRefresh()
     changes++
+    showUndo()
     if (conflict) return
     if (!inFlight) showStatus('未保存の変更', 'pending')
     scheduleSave()
@@ -121,9 +188,68 @@ async function openBoard() {
   const context = setupContext(initial, store, editor, changed)
   store.listen(changed, { source: 'user' })
   const cards = canvasCards(editor, document.querySelector('#cards'))
-  setupCharts(initial.objects, cards, changed)
-  setupFrames(initial.objects, cards, changed)
-  setupChats(initial.chats, initial.views, cards, context, changed, flush, await loadingProvider)
+  const syncCharts = setupCharts(initial.objects, cards, changed)
+  const syncFrames = setupFrames(initial.objects, cards, changed)
+  const provider = await loadingProvider
+  setupChats(initial.chats, initial.views, cards, context, changed, flush, provider)
+  if (provider.boardTools) {
+    const captured = new Set()
+    async function sendCapture(ticket) {
+      if (captured.has(ticket.id)) return
+      if (syncing && !await syncing) return
+      if (revision < ticket.revision) return
+      captured.add(ticket.id)
+      try {
+        const blob = await captureViewport(document.querySelector('#surface'))
+        if (blob) {
+          await fetch(`/api/board-tools/captures/${encodeURIComponent(ticket.id)}`, {
+            method: 'POST', headers: { 'Content-Type': 'image/png', 'X-Mindplane-Revision': revision }, body: blob,
+          })
+        }
+      } catch {
+        captured.delete(ticket.id)
+      }
+    }
+
+    const toolEvents = new EventSource('/api/board-tools/events')
+    toolEvents.addEventListener('message', (event) => {
+      let state
+      try {
+        state = JSON.parse(event.data)
+      } catch {
+        return
+      }
+      editor.setRemoteScribbles(state.strokes)
+      if (state.change && state.change.revision >= toolRevision) {
+        toolChange = state.change
+        toolRevision = state.change.revision
+        syncToolEdit()
+        showUndo()
+      }
+      const activeCaptures = new Set((state.captures ?? []).map((ticket) => ticket.id))
+      for (const id of captured) {
+        if (!activeCaptures.has(id)) captured.delete(id)
+      }
+      for (const ticket of state.captures ?? []) sendCapture(ticket)
+    })
+    toolEvents.addEventListener('error', () => editor.setRemoteScribbles([]))
+    undo.addEventListener('click', async () => {
+      if (undo.disabled || undo.hidden) return
+      undo.disabled = true
+      try {
+        const response = await fetch('/api/board-tools/undo', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ revision }),
+        })
+        if (!response.ok) throw new Error('Undo unavailable')
+        toolChange = await response.json()
+        toolRevision = Math.max(toolRevision, toolChange.revision)
+        syncToolEdit()
+      } catch {
+        showStatus('AI 編集を元に戻せませんでした', 'error')
+        showUndo()
+      }
+    })
+  }
   cards.fit()
   document.querySelector('#zoom-to-content').addEventListener('click', cards.fit)
   document.querySelector('.actions').hidden = false

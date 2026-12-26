@@ -47,6 +47,7 @@ type chatState struct {
 type Service struct {
 	board    *board.Store
 	provider agent.Provider
+	grant    func() (agent.MCPConnection, func(), error)
 
 	mu       sync.Mutex
 	running  map[string]*liveTurn
@@ -57,9 +58,9 @@ type Service struct {
 	tasks    sync.WaitGroup
 }
 
-func New(store *board.Store, provider agent.Provider) *Service {
+func New(store *board.Store, provider agent.Provider, grant func() (agent.MCPConnection, func(), error)) *Service {
 	return &Service{
-		board: store, provider: provider, running: make(map[string]*liveTurn),
+		board: store, provider: provider, grant: grant, running: make(map[string]*liveTurn),
 		failed: make(map[string]turnState), watchers: make(map[chan string]struct{}), done: make(chan struct{}),
 	}
 }
@@ -130,7 +131,22 @@ func (service *Service) submit(chatID, turnID, text string) (chatState, error) {
 
 func (service *Service) run(ctx context.Context, chatID string, entry *liveTurn, prompt string) {
 	defer entry.cancel()
-	err := service.provider.Run(ctx, prompt, func(text string) error {
+	var tools *agent.MCPConnection
+	if service.grant != nil {
+		connection, revoke, err := service.grant()
+		if err != nil {
+			service.mu.Lock()
+			log.Printf("AI board tools: %v", err)
+			service.board.FinishTurn(chatID, entry.id, board.TurnFailed, "")
+			delete(service.running, chatID)
+			service.publishLocked(chatID)
+			service.mu.Unlock()
+			return
+		}
+		tools = &connection
+		defer revoke()
+	}
+	err := service.provider.Run(ctx, prompt, tools, func(text string) error {
 		service.mu.Lock()
 		defer service.mu.Unlock()
 		if ctx.Err() != nil {

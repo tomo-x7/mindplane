@@ -16,6 +16,7 @@ import (
 
 	"github.com/tomo-x7/mindplane/apps/board-server/internal/agent"
 	"github.com/tomo-x7/mindplane/apps/board-server/internal/board"
+	"github.com/tomo-x7/mindplane/apps/board-server/internal/boardtools"
 	"github.com/tomo-x7/mindplane/apps/board-server/internal/chatrun"
 )
 
@@ -28,6 +29,8 @@ func Run(args []string) error {
 	ui := flags.String("ui", "apps/web/dist", "directory containing the built Web UI")
 	boardPath := flags.String("board", defaultBoardPath, "board state file")
 	aiConfig := flags.String("ai-config", "", "path to a trusted local AI provider configuration")
+	boardMCP := flags.Bool("board-mcp", false, "grant each AI turn board read and pointer tools")
+	boardWrites := flags.Bool("board-mcp-write", false, "allow AI to save board edits via MCP")
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return nil
@@ -55,7 +58,20 @@ func Run(args []string) error {
 	if err != nil {
 		return fmt.Errorf("AI configuration: %w", err)
 	}
-	chats := chatrun.New(store, provider)
+	var tools *boardtools.Host
+	var grant func() (agent.MCPConnection, func(), error)
+	if *boardMCP || *boardWrites {
+		if provider == nil {
+			return errors.New("board MCP requires an AI provider")
+		}
+		tools, err = boardtools.Open(store, *boardWrites)
+		if err != nil {
+			return err
+		}
+		defer tools.Close()
+		grant = tools.Grant
+	}
+	chats := chatrun.New(store, provider, grant)
 
 	address := fmt.Sprintf("127.0.0.1:%d", *port)
 	localhost := fmt.Sprintf("localhost:%d", *port)
@@ -64,6 +80,9 @@ func Run(args []string) error {
 	mux.Handle("/api/board", store)
 	mux.HandleFunc("/api/board/archive", store.Download)
 	chats.Register(mux)
+	if tools != nil {
+		tools.Register(mux)
+	}
 	mux.Handle("/", http.FileServer(http.Dir(*ui)))
 
 	listener, err := net.Listen("tcp4", address)

@@ -7,7 +7,7 @@ import (
 	"errors"
 )
 
-func (provider *stdioProvider) codex(ctx context.Context, conn *rpc, dir, prompt string, emit func(string) error) error {
+func (provider *stdioProvider) codex(ctx context.Context, conn *rpc, dir, prompt string, tools *MCPConnection, emit func(string) error) error {
 	var threadID string
 	var turnID string
 	var status string
@@ -80,6 +80,12 @@ func (provider *stdioProvider) codex(ctx context.Context, conn *rpc, dir, prompt
 	}
 	if err := conn.notification(ctx, "initialized", nil); err != nil {
 		return err
+	}
+	configuration := map[string]any{"web_search": "disabled"}
+	if tools != nil {
+		configuration["mcp_servers.mindplane"] = map[string]any{
+			"url": tools.URL, "http_headers": map[string]string{"Authorization": "Bearer " + tools.Token},
+		}
 	}
 	params := map[string]any{
 		"cwd": dir, "sandbox": "read-only", "approvalPolicy": "never", "ephemeral": true,

@@ -26,12 +26,14 @@ func (service *Service) Register(mux *http.ServeMux) {
 
 func (service *Service) info(w http.ResponseWriter, r *http.Request) {
 	info := struct {
-		Enabled bool   `json:"enabled"`
-		Name    string `json:"name,omitempty"`
-		Cancel  bool   `json:"cancel"`
+		Enabled    bool   `json:"enabled"`
+		Name       string `json:"name,omitempty"`
+		Cancel     bool   `json:"cancel"`
+		BoardTools bool   `json:"boardTools"`
 	}{}
 	if service.provider != nil {
 		info.Enabled, info.Name, info.Cancel = true, service.provider.Name(), true
+		info.BoardTools = service.grant != nil
 	}
 	writeJSON(w, http.StatusOK, info)
 }

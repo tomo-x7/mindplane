@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/tomo-x7/mindplane/apps/board-server/internal/agent"
 	"github.com/tomo-x7/mindplane/apps/board-server/internal/board"
 )
 
@@ -19,7 +20,7 @@ type controlledProvider struct {
 
 func (p controlledProvider) Name() string { return "test" }
 
-func (p controlledProvider) Run(ctx context.Context, _ string, emit func(string) error) error {
+func (p controlledProvider) Run(ctx context.Context, _ string, _ *agent.MCPConnection, emit func(string) error) error {
 	if err := emit("First part"); err != nil {
 		return err
 	}
@@ -48,7 +49,7 @@ func TestIndependentTurnsWithCancellationAndReconnect(t *testing.T) {
 	}
 
 	provider := controlledProvider{ready: make(chan struct{}, 2), finish: make(chan struct{})}
-	service := New(store, provider)
+	service := New(store, provider, nil)
 	defer func() {
 		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 		defer cancel()

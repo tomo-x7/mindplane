@@ -2,6 +2,7 @@ const initialWidth = 450
 const initialHeight = 290
 
 export function setupFrames(objects, cards, changed) {
+  const mounted = new Map()
   function mount(frame) {
     const article = document.createElement('article')
     article.className = 'canvas-card frame-card'
@@ -29,6 +30,7 @@ export function setupFrames(objects, cards, changed) {
     remove.textContent = '外す'
     remove.addEventListener('click', () => {
       cards.remove(frame.id)
+      mounted.delete(frame.id)
       delete objects[frame.id]
       changed()
     })
@@ -84,6 +86,7 @@ export function setupFrames(objects, cards, changed) {
 
     size(frame.width, frame.height)
     cards.mount(frame.id, article, frame, handle, changed)
+    mounted.set(frame.id, { frame, title, size })
   }
 
   document.querySelector('#add-frame').addEventListener('click', () => {
@@ -96,7 +99,24 @@ export function setupFrames(objects, cards, changed) {
     mount(frame)
     changed()
   })
-  for (const object of Object.values(objects)) {
-    if (object.type === 'frame') mount(object)
+  function sync() {
+    for (const [id, view] of mounted) {
+      if (objects[id] !== view.frame) {
+        cards.remove(id)
+        mounted.delete(id)
+      }
+    }
+    for (const object of Object.values(objects)) {
+      if (object.type !== 'frame') continue
+      const view = mounted.get(object.id)
+      if (!view) mount(object)
+      else {
+        if (document.activeElement !== view.title) view.title.value = object.title
+        view.size(object.width, object.height)
+      }
+    }
+    cards.scheduleLayout()
   }
+  sync()
+  return sync
 }

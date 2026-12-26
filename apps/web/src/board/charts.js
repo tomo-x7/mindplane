@@ -113,7 +113,7 @@ export function setupCharts(objects, cards, changed) {
     status.textContent = 'チャートを描画中'
     body.append(frame, status)
     article.append(header, body)
-    const renderedChart = { handle, frame, status, started: false }
+    const renderedChart = { object, handle, frame, status, started: false, source: object.source }
     rendered.set(object.id, renderedChart)
     handle.textContent = object.title
     cards.mount(object.id, article, object, handle, changed, (visible) => {
@@ -162,6 +162,7 @@ export function setupCharts(objects, cards, changed) {
       if (editing) {
         editing.title = name
         editing.source = text
+        rendered.get(editing.id).source = text
         await render(editing)
       } else {
         const id = `mermaid:${crypto.randomUUID()}`
@@ -182,7 +183,29 @@ export function setupCharts(objects, cards, changed) {
 
   add.addEventListener('click', () => open())
   document.querySelector('#cancel-chart').addEventListener('click', () => dialog.close())
-  for (const object of Object.values(objects)) {
-    if (object.type === 'mermaid') mount(object)
+  function sync() {
+    for (const [id, renderedChart] of rendered) {
+      if (objects[id] !== renderedChart.object) {
+        cards.remove(id)
+        rendered.delete(id)
+      }
+    }
+    for (const object of Object.values(objects)) {
+      if (object.type !== 'mermaid') continue
+      const current = rendered.get(object.id)
+      if (!current) {
+        mount(object)
+        continue
+      }
+      current.handle.textContent = object.title
+      current.frame.title = object.title
+      if (current.source !== object.source) {
+        current.source = object.source
+        if (current.started) render(object)
+      }
+    }
+    cards.scheduleLayout()
   }
+  sync()
+  return sync
 }

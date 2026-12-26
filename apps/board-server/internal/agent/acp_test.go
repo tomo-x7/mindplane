@@ -25,7 +25,7 @@ func TestACPTextAndPermission(t *testing.T) {
 	var response strings.Builder
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	err = provider.Run(ctx, "Question", func(text string) error {
+	err = provider.Run(ctx, "Question", nil, func(text string) error {
 		response.WriteString(text)
 		return nil
 	})
@@ -46,7 +46,7 @@ func TestACPCancellation(t *testing.T) {
 	}}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	err = provider.Run(ctx, "Question", func(text string) error {
+	err = provider.Run(ctx, "Question", nil, func(text string) error {
 		if text == "first" {
 			cancel()
 		}

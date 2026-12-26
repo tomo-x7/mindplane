@@ -7,7 +7,7 @@ import (
 	"fmt"
 )
 
-func (provider *stdioProvider) acp(ctx context.Context, conn *rpc, dir, prompt string, emit func(string) error) error {
+func (provider *stdioProvider) acp(ctx context.Context, conn *rpc, dir, prompt string, tools *MCPConnection, emit func(string) error) error {
 	conn.version = true
 	sessionID := ""
 	handle := func(msg rpcMessage) error {
@@ -37,6 +37,11 @@ func (provider *stdioProvider) acp(ctx context.Context, conn *rpc, dir, prompt s
 
 	var init struct {
 		ProtocolVersion int `json:"protocolVersion"`
+		Capabilities    struct {
+			MCP struct {
+				HTTP bool `json:"http"`
+			} `json:"mcpCapabilities"`
+		} `json:"agentCapabilities"`
 	}
 	if err := conn.call(ctx, "initialize", map[string]any{
 		"protocolVersion": 1, "clientCapabilities": map[string]any{}, "clientInfo": map[string]string{"name": "mindplane", "version": "0.1.0"},
@@ -50,7 +55,14 @@ func (provider *stdioProvider) acp(ctx context.Context, conn *rpc, dir, prompt s
 	var session struct {
 		ID string `json:"sessionId"`
 	}
-	if err := conn.call(ctx, "session/new", map[string]any{"cwd": dir, "mcpServers": []any{}}, &session, handle); err != nil {
+	servers := []any{}
+	if tools != nil && init.Capabilities.MCP.HTTP {
+		servers = append(servers, map[string]any{
+			"type": "http", "name": "mindplane", "url": tools.URL,
+			"headers": []map[string]string{{"name": "Authorization", "value": "Bearer " + tools.Token}},
+		})
+	}
+	if err := conn.call(ctx, "session/new", map[string]any{"cwd": dir, "mcpServers": servers}, &session, handle); err != nil {
 		return err
 	}
 	if session.ID == "" {

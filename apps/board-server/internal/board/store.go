@@ -19,10 +19,11 @@ var errBoardContents = errors.New("invalid board contents")
 
 // Store owns the validated board and persists revision-checked updates.
 type Store struct {
-	mu      sync.Mutex
-	path    string
-	state   boardState
-	hasFile bool
+	mu       sync.Mutex
+	path     string
+	state    boardState
+	hasFile  bool
+	toolUndo *toolUndo
 }
 
 // Open loads the board file, its recovery copy, or the legacy working file.

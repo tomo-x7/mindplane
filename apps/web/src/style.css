@@ -456,3 +456,5 @@ dialog select {
 .chat-error { margin: 0; color: #9b352e; font-size: .75rem; }
 .chat-input button:disabled { opacity: .55; cursor: default; }
 .streaming-message { border-inline-start: 2px solid #72a282; }
+
+#ai-board-status { color: #375d45; font-size: .75rem; }

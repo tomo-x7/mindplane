@@ -17,9 +17,11 @@
         <button id="add-frame" type="button">フレーム</button>
         <button id="toggle-chats" type="button" aria-controls="chat-panel" aria-expanded="false">チャット</button>
         <button id="edit-memory" type="button">共有メモリ</button>
+        <button id="undo-ai-edit" type="button" hidden>AI 編集を元に戻す</button>
         <button id="zoom-to-content" type="button">全体を表示</button>
         <a id="download-board" href="/api/board/archive" download>保存版をダウンロード</a>
       </div>
+      <span id="ai-board-status" role="status" hidden></span>
       <div class="save-indicator">
         <span id="status" role="status" data-state="pending">ボードを読み込み中</span>
         <button id="retry" type="button" hidden>再試行</button>

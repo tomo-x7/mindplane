@@ -22,7 +22,13 @@ const chatInstructions = "You are assisting with a Mindplane board conversation.
 // Provider runs a text turn and reports assistant text as it arrives.
 type Provider interface {
 	Name() string
-	Run(context.Context, string, func(string) error) error
+	Run(context.Context, string, *MCPConnection, func(string) error) error
+}
+
+// MCPConnection grants one turn access to the local board tools.
+type MCPConnection struct {
+	URL   string
+	Token string
 }
 
 type config struct {
@@ -103,7 +109,7 @@ func (provider *stdioProvider) Name() string {
 	return "ACP"
 }
 
-func (provider *stdioProvider) Run(ctx context.Context, prompt string, emit func(string) error) error {
+func (provider *stdioProvider) Run(ctx context.Context, prompt string, tools *MCPConnection, emit func(string) error) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -119,9 +125,9 @@ func (provider *stdioProvider) Run(ctx context.Context, prompt string, emit func
 	defer conn.close()
 
 	if provider.Type == "codex" {
-		return provider.codex(ctx, conn, dir, prompt, emit)
+		return provider.codex(ctx, conn, dir, prompt, tools, emit)
 	}
-	return provider.acp(ctx, conn, dir, prompt, emit)
+	return provider.acp(ctx, conn, dir, prompt, tools, emit)
 }
 
 func providerEnv(kind string, extra []string) []string {
