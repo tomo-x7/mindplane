@@ -34,4 +34,4 @@ go run . -auth cloudflare-access -behind-tls-proxy \
 
 プロキシは外側の Host を維持し、Mindplane のループバックアドレスに転送します。Cloudflare Access 側でオーナーだけを通すポリシーを設定してください。Mindplane は `Cf-Access-Jwt-Assertion` の署名、発行者、対象アプリ、有効期限、オーナーのメールアドレスを照合します。Cloudflare Tunnel はネットワーク経路、Cloudflare Access は認証に使います。
 
-ブラウザでのペアリング、再起動後の端末復元、失効を確認しました。Cloudflare Access はローカルの署名付きテスト JWT で正しいクレームと拒否ケースを検証しています。[Cloudflare の JWT 検証手順](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/authorization-cookie/validating-json/)
+ブラウザでのペアリング、再起動後の端末復元、失効を確認しました。直接 HTTPS ではクライアントによる証明書検証と匿名アクセスの拒否、ゲスト招待ではオーナー API と閲覧・編集権限の分離を確認しました。Cloudflare Access はローカルの署名付きテスト JWT で正しいクレームと拒否ケースを検証しています。[Cloudflare の JWT 検証手順](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/authorization-cookie/validating-json/)

@@ -18,6 +18,7 @@ import (
 	"github.com/tomo-x7/mindplane/apps/board-server/internal/board"
 	"github.com/tomo-x7/mindplane/apps/board-server/internal/boardtools"
 	"github.com/tomo-x7/mindplane/apps/board-server/internal/chatrun"
+	"github.com/tomo-x7/mindplane/apps/board-server/internal/guestshare"
 	"github.com/tomo-x7/mindplane/apps/board-server/internal/ownerauth"
 )
 
@@ -110,14 +111,19 @@ func Run(args []string) error {
 	if tools != nil {
 		tools.Register(mux)
 	}
+	share := guestshare.New(store, policy.secure)
+	share.RegisterOwner(mux)
 	mux.Handle("/", http.FileServer(http.Dir(*ui)))
+	routes := http.NewServeMux()
+	routes.Handle("/api/guest/", share.GuestHandler())
+	routes.Handle("/", gate.Guard(mux))
 
 	listener, err := net.Listen("tcp", policy.address)
 	if err != nil {
 		return err
 	}
 	server := &http.Server{
-		Handler:           originGuard(policy, gate.Guard(mux)),
+		Handler:           originGuard(policy, routes),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      30 * time.Second,

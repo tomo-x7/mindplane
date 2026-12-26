@@ -1,0 +1,386 @@
+package guestshare
+
+import (
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"mime"
+	"net/http"
+	"sync"
+	"time"
+
+	"github.com/tomo-x7/mindplane/apps/board-server/internal/board"
+)
+
+const (
+	inviteLife     = 15 * time.Minute
+	sessionLife    = 2 * time.Hour
+	maxInvitations = 32
+)
+
+type invitation struct {
+	ID              string    `json:"id"`
+	Role            string    `json:"role"`
+	ShareDiscussion bool      `json:"shareDiscussion"`
+	Expires         time.Time `json:"expires"`
+	Joined          bool      `json:"joined"`
+}
+
+type grant struct {
+	info  invitation
+	token [32]byte
+}
+
+type session struct {
+	grant *grant
+	done  chan struct{}
+}
+
+// Share grants short-lived access to the current host board through direct
+// HTTP(S). Credentials are separate from Owner authentication and board data.
+type Share struct {
+	board    *board.Store
+	secure   bool
+	mu       sync.Mutex
+	invites  map[string]*grant
+	sessions map[[32]byte]*session
+}
+
+func New(store *board.Store, secure bool) *Share {
+	return &Share{board: store, secure: secure, invites: make(map[string]*grant), sessions: make(map[[32]byte]*session)}
+}
+
+func (share *Share) RegisterOwner(mux *http.ServeMux) {
+	mux.HandleFunc("GET /api/share/invitations", share.list)
+	mux.HandleFunc("POST /api/share/invitations", share.create)
+	mux.HandleFunc("DELETE /api/share/invitations/{id}", share.revoke)
+	mux.HandleFunc("GET /api/share/events", share.ownerEvents)
+}
+
+func (share *Share) GuestHandler() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /api/guest/join", share.join)
+	mux.HandleFunc("GET /api/guest/session", share.info)
+	mux.HandleFunc("GET /api/guest/board", share.read)
+	mux.HandleFunc("PUT /api/guest/board", share.save)
+	mux.HandleFunc("GET /api/guest/events", share.guestEvents)
+	mux.HandleFunc("DELETE /api/guest/session", share.leave)
+	return mux
+}
+
+func (share *Share) cookieName() string {
+	if share.secure {
+		return "__Secure-mindplane_guest"
+	}
+	return "mindplane_guest"
+}
+
+func (share *Share) create(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Role            string `json:"role"`
+		ShareDiscussion bool   `json:"shareDiscussion"`
+	}
+	if !readRequest(w, r, &in) {
+		return
+	}
+	if in.Role != "viewer" && in.Role != "editor" {
+		http.Error(w, "expected viewer or editor role", http.StatusBadRequest)
+		return
+	}
+
+	token := rand.Text() + rand.Text()
+	share.mu.Lock()
+	defer share.mu.Unlock()
+	share.purgeLocked()
+	if len(share.invites) >= maxInvitations {
+		http.Error(w, "invitation limit reached", http.StatusConflict)
+		return
+	}
+	info := invitation{ID: rand.Text(), Role: in.Role, ShareDiscussion: in.ShareDiscussion, Expires: time.Now().Add(inviteLife)}
+	share.invites[info.ID] = &grant{info: info, token: sha256.Sum256([]byte(token))}
+	respond(w, http.StatusCreated, struct {
+		invitation
+		Token string `json:"token"`
+	}{info, token})
+}
+
+func (share *Share) list(w http.ResponseWriter, r *http.Request) {
+	share.mu.Lock()
+	share.purgeLocked()
+	result := make([]invitation, 0, len(share.invites))
+	for _, grant := range share.invites {
+		result = append(result, grant.info)
+	}
+	share.mu.Unlock()
+	respond(w, http.StatusOK, result)
+}
+
+func (share *Share) join(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Token string `json:"token"`
+	}
+	if !readRequest(w, r, &in) {
+		return
+	}
+	if len(in.Token) < 32 || len(in.Token) > 128 {
+		http.Error(w, "invitation is unavailable", http.StatusUnauthorized)
+		return
+	}
+	digest := sha256.Sum256([]byte(in.Token))
+	share.mu.Lock()
+	defer share.mu.Unlock()
+	share.purgeLocked()
+	for _, grant := range share.invites {
+		if grant.info.Joined || grant.token != digest {
+			continue
+		}
+		grant.info.Joined = true
+		grant.info.Expires = time.Now().Add(sessionLife)
+		token := rand.Text() + rand.Text()
+		share.sessions[sha256.Sum256([]byte(token))] = &session{grant: grant, done: make(chan struct{})}
+		http.SetCookie(w, &http.Cookie{
+			Name: share.cookieName(), Value: token, Path: "/api/guest/", Expires: grant.info.Expires,
+			Secure: share.secure, HttpOnly: true, SameSite: http.SameSiteStrictMode,
+		})
+		respond(w, http.StatusCreated, grant.info)
+		return
+	}
+	http.Error(w, "invitation is unavailable", http.StatusUnauthorized)
+}
+
+func (share *Share) authorizeLocked(r *http.Request) (*session, [32]byte) {
+	cookie, err := r.Cookie(share.cookieName())
+	if err != nil || len(cookie.Value) < 32 || len(cookie.Value) > 128 {
+		return nil, [32]byte{}
+	}
+	hash := sha256.Sum256([]byte(cookie.Value))
+	active := share.sessions[hash]
+	if active != nil && !active.grant.info.Expires.After(time.Now()) {
+		share.dropLocked(active.grant.info.ID)
+		return nil, hash
+	}
+	return active, hash
+}
+
+func (share *Share) info(w http.ResponseWriter, r *http.Request) {
+	share.mu.Lock()
+	active, _ := share.authorizeLocked(r)
+	var info invitation
+	if active != nil {
+		info = active.grant.info
+	}
+	share.mu.Unlock()
+	if active == nil {
+		http.Error(w, "guest session required", http.StatusUnauthorized)
+		return
+	}
+	respond(w, http.StatusOK, info)
+}
+
+func (share *Share) read(w http.ResponseWriter, r *http.Request) {
+	share.mu.Lock()
+	active, _ := share.authorizeLocked(r)
+	if active == nil {
+		share.mu.Unlock()
+		http.Error(w, "guest session required", http.StatusUnauthorized)
+		return
+	}
+	state := share.board.GuestBoard(active.grant.info.ShareDiscussion)
+	share.mu.Unlock()
+	respond(w, http.StatusOK, state)
+}
+
+func (share *Share) save(w http.ResponseWriter, r *http.Request) {
+	share.mu.Lock()
+	active, _ := share.authorizeLocked(r)
+	share.mu.Unlock()
+	if active == nil {
+		http.Error(w, "guest session required", http.StatusUnauthorized)
+		return
+	}
+	if active.grant.info.Role != "editor" {
+		http.Error(w, "invitation is read-only", http.StatusForbidden)
+		return
+	}
+	media, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if err != nil || media != "application/json" {
+		http.Error(w, "expected application/json", http.StatusUnsupportedMediaType)
+		return
+	}
+	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 16<<20))
+	if err != nil {
+		var limit *http.MaxBytesError
+		if errors.As(err, &limit) {
+			http.Error(w, "board exceeds size limit", http.StatusRequestEntityTooLarge)
+		} else {
+			http.Error(w, "could not read board", http.StatusBadRequest)
+		}
+		return
+	}
+	share.mu.Lock()
+	current, _ := share.authorizeLocked(r)
+	if current != active {
+		share.mu.Unlock()
+		http.Error(w, "guest session ended", http.StatusUnauthorized)
+		return
+	}
+	revision, err := share.board.SaveGuest(data)
+	share.mu.Unlock()
+	switch {
+	case errors.Is(err, board.ErrRevisionConflict):
+		http.Error(w, "board revision conflict", http.StatusConflict)
+	case errors.Is(err, board.ErrBoardTooLarge):
+		http.Error(w, "board exceeds size limit", http.StatusRequestEntityTooLarge)
+	case errors.Is(err, board.ErrGuestSnapshot):
+		http.Error(w, "invalid board snapshot", http.StatusBadRequest)
+	case err != nil:
+		http.Error(w, "could not save board", http.StatusInternalServerError)
+	default:
+		respond(w, http.StatusOK, map[string]uint64{"revision": revision})
+	}
+}
+
+func (share *Share) revoke(w http.ResponseWriter, r *http.Request) {
+	share.mu.Lock()
+	id := r.PathValue("id")
+	_, found := share.invites[id]
+	if found {
+		share.dropLocked(id)
+	}
+	share.mu.Unlock()
+	if !found {
+		http.Error(w, "invitation not found", http.StatusNotFound)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (share *Share) leave(w http.ResponseWriter, r *http.Request) {
+	share.mu.Lock()
+	active, _ := share.authorizeLocked(r)
+	if active != nil {
+		share.dropLocked(active.grant.info.ID)
+	}
+	share.mu.Unlock()
+	http.SetCookie(w, &http.Cookie{
+		Name: share.cookieName(), Path: "/api/guest/", HttpOnly: true, Secure: share.secure, SameSite: http.SameSiteStrictMode, MaxAge: -1,
+	})
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (share *Share) purgeLocked() {
+	now := time.Now()
+	for id, grant := range share.invites {
+		if !grant.info.Expires.After(now) {
+			share.dropLocked(id)
+		}
+	}
+}
+
+func (share *Share) dropLocked(id string) {
+	delete(share.invites, id)
+	for hash, active := range share.sessions {
+		if active.grant.info.ID == id {
+			close(active.done)
+			delete(share.sessions, hash)
+		}
+	}
+}
+
+func (share *Share) ownerEvents(w http.ResponseWriter, r *http.Request) {
+	stream(w, r, nil, share.board.WatchGuestEdits)
+}
+
+func (share *Share) guestEvents(w http.ResponseWriter, r *http.Request) {
+	share.mu.Lock()
+	active, _ := share.authorizeLocked(r)
+	share.mu.Unlock()
+	if active == nil {
+		http.Error(w, "guest session required", http.StatusUnauthorized)
+		return
+	}
+	expiry := time.NewTimer(time.Until(active.grant.info.Expires))
+	defer expiry.Stop()
+	gone := make(chan struct{})
+	go func() {
+		defer close(gone)
+		select {
+		case <-r.Context().Done():
+		case <-active.done:
+		case <-expiry.C:
+		}
+	}()
+	stream(w, r, gone, share.board.WatchCanvas)
+}
+
+func stream(w http.ResponseWriter, r *http.Request, ended <-chan struct{}, watch func() (uint64, <-chan struct{})) {
+	if r.Method != http.MethodGet {
+		w.Header().Set("Allow", http.MethodGet)
+		w.WriteHeader(http.StatusMethodNotAllowed)
+		return
+	}
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("X-Accel-Buffering", "no")
+	response := http.NewResponseController(w)
+	send := func(data string) error {
+		response.SetWriteDeadline(time.Now().Add(5 * time.Second))
+		if _, err := io.WriteString(w, data); err != nil {
+			return err
+		}
+		return response.Flush()
+	}
+	revision, changed := watch()
+	if send(fmt.Sprintf("data: %d\n\n", revision)) != nil {
+		return
+	}
+	ping := time.NewTicker(12 * time.Second)
+	defer ping.Stop()
+	for {
+		select {
+		case <-changed:
+			revision, changed = watch()
+			if send(fmt.Sprintf("data: %d\n\n", revision)) != nil {
+				return
+			}
+		case <-ping.C:
+			if send(": keepalive\n\n") != nil {
+				return
+			}
+		case <-ended:
+			return
+		case <-r.Context().Done():
+			return
+		}
+	}
+}
+
+func readRequest(w http.ResponseWriter, r *http.Request, to any) bool {
+	media, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if err != nil || media != "application/json" {
+		http.Error(w, "expected application/json", http.StatusUnsupportedMediaType)
+		return false
+	}
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
+	decoder.DisallowUnknownFields()
+	if decoder.Decode(to) != nil {
+		http.Error(w, "invalid request", http.StatusBadRequest)
+		return false
+	}
+	var extra json.RawMessage
+	if decoder.Decode(&extra) != io.EOF {
+		http.Error(w, "invalid request", http.StatusBadRequest)
+		return false
+	}
+	return true
+}
+
+func respond(w http.ResponseWriter, status int, value any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(status)
+	json.NewEncoder(w).Encode(value)
+}

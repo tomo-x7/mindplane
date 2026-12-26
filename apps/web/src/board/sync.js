@@ -20,10 +20,10 @@ function chatMetadata(chats) {
   return Object.fromEntries(Object.entries(chats).map(([id, { messages, lastTurn, ...metadata }]) => [id, metadata]))
 }
 
-export function mergeToolEdit(base, local, remote) {
+export function mergeToolEdit(base, local, remote, guest = false) {
   // A tool changes drawing, chart/frame data or shared memory. A separate
   // editor may also change chat metadata; the board's CAS catches that case.
-  if (!same(base.views, remote.views) || !same(chatMetadata(base.chats), chatMetadata(remote.chats))) return null
+  if (!guest && (!same(base.views, remote.views) || !same(chatMetadata(base.chats), chatMetadata(remote.chats)))) return null
   const drawing = mergeRecords(base.drawing.document.store, local.drawing.document.store, remote.drawing.document.store)
   const objects = mergeRecords(base.objects, local.objects, remote.objects)
   const memory = local.memory ?? ''

@@ -81,6 +81,7 @@ export function canvasCards(editor, layer) {
     layer.append(element)
     updatePosition(card)
     scheduleLayout()
+    if (!handle) return
 
     let drag
     handle.addEventListener('pointerdown', (event) => {

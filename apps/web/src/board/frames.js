@@ -1,7 +1,7 @@
 const initialWidth = 450
 const initialHeight = 290
 
-export function setupFrames(objects, cards, changed) {
+export function setupFrames(objects, cards, changed, readOnly = false) {
   const mounted = new Map()
   function mount(frame) {
     const article = document.createElement('article')
@@ -40,8 +40,14 @@ export function setupFrames(objects, cards, changed) {
     resize.textContent = '↘'
     resize.setAttribute('aria-label', 'フレームのサイズ変更')
     resize.title = 'ドラッグまたは矢印キーでサイズ変更'
-    header.append(handle, title, remove)
-    article.append(header, resize)
+    if (readOnly) {
+      title.readOnly = true
+      header.append(title)
+      article.append(header)
+    } else {
+      header.append(handle, title, remove)
+      article.append(header, resize)
+    }
 
     function size(width, height) {
       frame.width = Math.max(120, Math.min(4000, width))
@@ -85,7 +91,7 @@ export function setupFrames(objects, cards, changed) {
     })
 
     size(frame.width, frame.height)
-    cards.mount(frame.id, article, frame, handle, changed)
+    cards.mount(frame.id, article, frame, readOnly ? null : handle, changed)
     mounted.set(frame.id, { frame, title, size })
   }
 

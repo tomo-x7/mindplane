@@ -54,7 +54,7 @@ function diagramDocument(svg) {
     </style></head><body>${svg}</body></html>`
 }
 
-export function setupCharts(objects, cards, changed) {
+export function setupCharts(objects, cards, changed, readOnly = false) {
   const dialog = document.querySelector('#chart-dialog')
   const form = document.querySelector('#chart-form')
   const title = document.querySelector('#chart-title')
@@ -99,12 +99,17 @@ export function setupCharts(objects, cards, changed) {
       delete objects[object.id]
       changed()
     })
-    header.append(handle, edit, remove)
+    header.append(handle)
+    if (!readOnly) header.append(edit, remove)
 
     const body = document.createElement('div')
     body.className = 'diagram-body'
-    body.addEventListener('dblclick', () => open(object))
-    handle.addEventListener('dblclick', () => open(object))
+    if (!readOnly) {
+      body.addEventListener('dblclick', () => open(object))
+      handle.addEventListener('dblclick', () => open(object))
+    } else {
+      handle.disabled = true
+    }
     const frame = document.createElement('iframe')
     frame.setAttribute('sandbox', '')
     frame.tabIndex = -1
@@ -116,7 +121,7 @@ export function setupCharts(objects, cards, changed) {
     const renderedChart = { object, handle, frame, status, started: false, source: object.source }
     rendered.set(object.id, renderedChart)
     handle.textContent = object.title
-    cards.mount(object.id, article, object, handle, changed, (visible) => {
+    cards.mount(object.id, article, object, readOnly ? null : handle, changed, (visible) => {
       if (visible && !renderedChart.started) {
         renderedChart.started = true
         render(object)

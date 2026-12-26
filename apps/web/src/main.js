@@ -10,10 +10,11 @@ import { setupFrames } from './board/frames.js'
 import { applyToolEdit, mergeToolEdit } from './board/sync.js'
 import { captureViewport } from './board/capture.js'
 import { authenticateOwner } from './owner/devices.js'
+import { guestSession, setupGuestChats, showGuestMode } from './share/guest.js'
+import { setupSharing } from './share/owner.js'
 
 const status = document.querySelector('#status')
 const retry = document.querySelector('#retry')
-const endpoint = '/api/board'
 
 function showStatus(message, state, retryAction) {
   status.textContent = message
@@ -22,16 +23,18 @@ function showStatus(message, state, retryAction) {
   retry.onclick = retryAction ?? null
 }
 
-async function openBoard() {
+async function openBoard(guest) {
+  const endpoint = guest ? '/api/guest/board' : '/api/board'
+  const viewer = guest?.role === 'viewer'
   showStatus('ボードを読み込み中', 'pending')
   let initial
-  const loadingProvider = loadProvider()
+  const loadingProvider = guest ? Promise.resolve({ enabled: false }) : loadProvider()
   try {
     const response = await fetch(endpoint, { cache: 'no-store' })
     if (!response.ok) throw new Error('Could not load board')
     initial = await response.json()
   } catch {
-    showStatus('ボードを読み込めませんでした', 'error', openBoard)
+    showStatus('ボードを読み込めませんでした', 'error', () => openBoard(guest))
     return
   }
 
@@ -41,14 +44,18 @@ async function openBoard() {
     container: document.querySelector('#board'),
     store,
     grid: 'dots',
+    readonly: viewer,
   })
-  showStatus('保存済み', 'saved')
+  if (viewer) editor.setTool('hand')
+  showStatus(viewer ? '閲覧中' : '保存済み', 'saved')
 
   let revision = initial.revision
   let base = structuredClone(initial)
   let syncing
   let toolRevision = 0
   let toolChange
+  let remoteKind
+  let syncGuestChats
   const undo = document.querySelector('#undo-ai-edit')
   let changes = 0
   let savedChanges = 0
@@ -139,7 +146,7 @@ async function openBoard() {
       const response = await fetch(endpoint, { cache: 'no-store' })
       if (!response.ok) throw new Error('Board snapshot unavailable')
       const remote = await response.json()
-      const merged = mergeToolEdit(base, localSnapshot(), remote)
+      const merged = mergeToolEdit(base, localSnapshot(), remote, guest)
       if (!merged) {
         conflict = true
         showStatus('別の編集と競合しました。再読み込みが必要です', 'error')
@@ -152,10 +159,17 @@ async function openBoard() {
       syncCharts()
       syncFrames()
       context.scheduleRefresh()
-      const state = document.querySelector('#ai-board-status')
-      state.textContent = toolChange?.undo ? 'AI 編集を反映しました' : 'AI 編集を元に戻しました'
-      state.hidden = false
-      if (changes === savedChanges) showStatus('保存済み', 'saved')
+      if (guest) {
+        initial.chats = remote.chats
+        initial.views = remote.views
+        syncGuestChats()
+      } else {
+        const state = document.querySelector('#ai-board-status')
+        state.textContent = remoteKind === 'guest' ? 'ゲスト編集を反映しました' :
+          (toolChange?.undo ? 'AI 編集を反映しました' : 'AI 編集を元に戻しました')
+        state.hidden = false
+      }
+      if (changes === savedChanges) showStatus(viewer ? '閲覧中' : '保存済み', 'saved')
       return true
     } catch {
       showStatus('AI 編集を読み込めませんでした', 'error', syncToolEdit)
@@ -178,6 +192,7 @@ async function openBoard() {
   }
 
   function changed() {
+    if (viewer) return
     context.scheduleRefresh()
     changes++
     showUndo()
@@ -186,13 +201,40 @@ async function openBoard() {
     scheduleSave()
   }
 
-  const context = setupContext(initial, store, editor, changed)
+  const context = setupContext(initial, store, editor, changed, Boolean(guest))
   store.listen(changed, { source: 'user' })
   const cards = canvasCards(editor, document.querySelector('#cards'))
-  const syncCharts = setupCharts(initial.objects, cards, changed)
-  const syncFrames = setupFrames(initial.objects, cards, changed)
+  const syncCharts = setupCharts(initial.objects, cards, changed, viewer)
+  const syncFrames = setupFrames(initial.objects, cards, changed, viewer)
   const provider = await loadingProvider
-  setupChats(initial.chats, initial.views, cards, context, changed, flush, provider)
+  if (guest) {
+    showGuestMode(guest)
+    syncGuestChats = setupGuestChats(initial, cards, context, guest)
+    const guestEvents = new EventSource('/api/guest/events')
+    guestEvents.addEventListener('message', (event) => receiveRevision(Number(event.data), 'guest'))
+    guestEvents.addEventListener('error', async () => {
+      try {
+        const response = await fetch('/api/guest/session', { cache: 'no-store' })
+        if (response.status === 401) {
+          guestEvents.close()
+          location.reload()
+        }
+      } catch {
+        // EventSource reconnects when the host becomes reachable again.
+      }
+    })
+  } else {
+    setupChats(initial.chats, initial.views, cards, context, changed, flush, provider)
+    setupSharing((incoming) => receiveRevision(incoming, 'guest'))
+  }
+
+  function receiveRevision(incoming, kind) {
+    if (Number.isSafeInteger(incoming) && incoming >= toolRevision && incoming > revision) {
+      toolRevision = incoming
+      remoteKind = kind
+      syncToolEdit()
+    }
+  }
   if (provider.boardTools) {
     const captured = new Set()
     async function sendCapture(ticket) {
@@ -223,8 +265,7 @@ async function openBoard() {
       editor.setRemoteScribbles(state.strokes)
       if (state.change && state.change.revision >= toolRevision) {
         toolChange = state.change
-        toolRevision = state.change.revision
-        syncToolEdit()
+        receiveRevision(state.change.revision, 'tool')
         showUndo()
       }
       const activeCaptures = new Set((state.captures ?? []).map((ticket) => ticket.id))
@@ -243,8 +284,7 @@ async function openBoard() {
         })
         if (!response.ok) throw new Error('Undo unavailable')
         toolChange = await response.json()
-        toolRevision = Math.max(toolRevision, toolChange.revision)
-        syncToolEdit()
+        receiveRevision(toolChange.revision, 'tool')
       } catch {
         showStatus('AI 編集を元に戻せませんでした', 'error')
         showUndo()
@@ -262,8 +302,9 @@ async function openBoard() {
 
 async function start() {
   try {
-    await authenticateOwner()
-    await openBoard()
+    const guest = await guestSession()
+    if (!guest) await authenticateOwner()
+    await openBoard(guest)
   } catch (error) {
     showStatus(error.message || '接続できませんでした', 'error', start)
   }

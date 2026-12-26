@@ -21,11 +21,14 @@ var errBoardContents = errors.New("invalid board contents")
 
 // Store owns the validated board and persists revision-checked updates.
 type Store struct {
-	mu       sync.Mutex
-	path     string
-	state    boardState
-	hasFile  bool
-	toolUndo *toolUndo
+	mu            sync.Mutex
+	path          string
+	state         boardState
+	hasFile       bool
+	toolUndo      *toolUndo
+	canvasChanged chan struct{}
+	guestChanged  chan struct{}
+	guestRevision uint64
 }
 
 // Open loads the board file, its recovery copy, or the legacy working file.
@@ -203,7 +206,12 @@ func (board *Store) commit(next boardState) error {
 	if err := board.persist(next, encoded); err != nil {
 		return err
 	}
+	revisionChanged := *board.state.Revision != *next.Revision
 	board.state, board.hasFile = next, true
+	if revisionChanged && board.canvasChanged != nil {
+		close(board.canvasChanged)
+		board.canvasChanged = nil
+	}
 	return nil
 }
 

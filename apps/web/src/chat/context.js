@@ -4,13 +4,15 @@ const shapeLabels = {
   text: 'テキスト', note: '付箋', image: '画像',
 }
 
-export function setupContext(board, store, editor, changed) {
+export function setupContext(board, store, editor, changed, readOnly = false) {
   const dialog = document.querySelector('#context-dialog')
   const select = document.querySelector('#context-target')
   const mode = document.querySelector('#context-mode')
   const error = document.querySelector('#context-error')
   const memoryDialog = document.querySelector('#memory-dialog')
   const memoryContent = document.querySelector('#memory-content')
+  memoryContent.readOnly = readOnly
+  memoryDialog.querySelector('[type=submit]').hidden = readOnly
   const encoder = new TextEncoder()
   let editingChat
   let targetGroups
@@ -192,6 +194,7 @@ export function setupContext(board, store, editor, changed) {
   })
   document.querySelector('#memory-form').addEventListener('submit', (event) => {
     event.preventDefault()
+    if (readOnly) return
     if ((board.memory ?? '') !== memoryContent.value) {
       board.memory = memoryContent.value
       changed()
