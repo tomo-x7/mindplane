@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { SignalingRoom } from './worker.js'
+import worker, { SignalingRoom } from './worker.js'
 
 const creation = 'local service provisioning test'
 const host = 'A'.repeat(52)
@@ -43,4 +43,19 @@ test('relay requires distinct credentials and erases temporary descriptions', as
   await relay.alarm()
   assert.equal(storage.size, 0)
   assert.equal((await request('GET', '/answer', guest)).status, 404)
+})
+
+test('a guest UI can use its Worker origin and explicitly allowed external origins', async () => {
+  const root = `https://relay.example/rooms/${'A'.repeat(26)}`
+  const env = { GUEST_ORIGINS: 'https://other-guest.example' }
+  for (const origin of ['https://relay.example', 'https://other-guest.example']) {
+    const response = await worker.fetch(new Request(root, { method: 'OPTIONS', headers: { Origin: origin } }), env)
+    assert.equal(response.status, 204)
+    assert.equal(response.headers.get('Access-Control-Allow-Origin'), origin)
+  }
+  const response = await worker.fetch(new Request(root, {
+    method: 'OPTIONS', headers: { Origin: 'https://unrelated.example' },
+  }), env)
+  assert.equal(response.status, 403)
+  assert.equal(response.headers.has('Access-Control-Allow-Origin'), false)
 })

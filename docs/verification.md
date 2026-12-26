@@ -21,5 +21,6 @@ CHROMIUM_PATH=/usr/bin/chromium npm run bench:canvas
 
 - Linux の Chromium で、描画と保存の競合、スタイラスの筆圧、ペン使用後の指入力、ゲスト参加・失効、チャットのフォークとサーバー側の履歴復元を確認しました。スタイラス入力はブラウザーでエミュレートしました。
 - ホストの HTTP を遮断した静的ゲスト UI から、ローカルのシグナリング Worker と TURN/TCP で接続・編集・再接続を確認しました。ゲスト AI は別の Board Server で動かし、ホスト上の保存と権限を確認しました。
+- Wrangler のローカルランタイムで Worker と静的ゲスト UI の同一オリジン配信を確認しました。SQLite-backed Durable Object を使用し、ブラウザーからホストへの HTTP を遮断した状態で、WebRTC 編集・再接続・招待の失効を確認しました。公開後の疎通チェックもローカルで実行しました。
 - 署名不正の拒否、Web UI・Board Server・アダプターの独立した切り替え、ランチャーによる再起動とロールバック、稼働中の Board Server で次の AI 実行からアダプターを切り替える動作を確認しました。
 - Windows amd64 と macOS arm64 向けに Board Server とランチャーをクロスビルドしました。各 OS と iPad Safari での実行、実機のペン入力、外部ネットワーク間の接続は追加検証として管理しています。[検証 Issue](https://github.com/tomo-x7/mindplane/issues/19)

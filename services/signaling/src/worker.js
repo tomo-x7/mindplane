@@ -61,7 +61,8 @@ export default {
     const path = pathOf(request.url)
     if (!path) return json({ error: 'Unknown signaling route' }, 404)
     const origin = request.headers.get('Origin')
-    if (origin && !(env.GUEST_ORIGINS ?? '').split(',').map((value) => value.trim()).includes(origin)) {
+    if (origin && origin !== new URL(request.url).origin &&
+        !(env.GUEST_ORIGINS ?? '').split(',').some((value) => value.trim() === origin)) {
       return json({ error: 'Guest origin is not allowed' }, 403)
     }
     if (request.method === 'OPTIONS') return withCORS(empty(), origin)

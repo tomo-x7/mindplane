@@ -12,10 +12,10 @@
 
 `-stun` で STUN URL を指定できます。TURN を使う場合は `-turn`、`-turn-user` と環境変数 `MINDPLANE_TURN_CREDENTIAL` を設定してください。TURN の接続情報は対象のゲストに渡ります。
 
-ホストの HTTP ポートを公開しない場合は、[シグナリングの Worker](../services/signaling) と静的なゲスト Web UI を用意します。ビルドした `apps/web/dist` を静的配信し、ホストの起動時に両方の URL を指定します。
+ホストの HTTP ポートを公開しない場合は、シグナリングとゲスト Web UI を配信する Cloudflare Worker を用意します。一つの Worker に両方をデプロイでき、ホストの起動時に同じ URL を指定できます。[Cloudflare の配信設定](../services/signaling/README.md)
 
 ```sh
-go run . -signaling https://signal.example.com -guest-web https://whiteboard.example.com \
+go run . -signaling https://mindplane-signaling.example.workers.dev -guest-web https://mindplane-signaling.example.workers.dev \
   -stun stun:stun.l.google.com:19302
 ```
 

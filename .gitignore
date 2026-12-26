@@ -2,3 +2,5 @@
 node_modules/
 /apps/web/dist/
 /experiments/canvas-sdk/dist/
+/services/signaling/.wrangler/
+/services/signaling/.dev.vars*
