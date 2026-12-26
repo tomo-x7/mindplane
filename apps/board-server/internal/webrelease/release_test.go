@@ -47,7 +47,7 @@ func TestSignedReleaseActivationAndRollback(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	manager := &Manager{builtin: builtin, root: filepath.Join(root, "versions"), key: public, state: releaseState{Current: "builtin"}}
+	manager := &Manager{builtin: os.DirFS(builtin), root: filepath.Join(root, "versions"), key: public, state: releaseState{Current: "builtin"}}
 	mux := http.NewServeMux()
 	manager.Register(mux)
 	mux.Handle("/", manager)

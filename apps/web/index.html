@@ -21,7 +21,7 @@
         <button id="join-ai" type="button" hidden>自分の AI で参加</button>
         <button id="leave-guest" type="button" hidden>退出</button>
         <button id="manage-web-release" type="button" hidden>Web 更新</button>
-        <button id="manage-native-release" type="button" hidden>本体・アダプター更新</button>
+        <button id="manage-native-release" type="button" hidden>アプリ更新</button>
         <button id="manage-providers" type="button" hidden>AI 設定</button>
         <button id="owner-devices" type="button" hidden>端末管理</button>
         <button id="owner-diagnostics" type="button" hidden>運用状況</button>
@@ -194,18 +194,21 @@
     <dialog id="native-release-dialog" aria-labelledby="native-release-title">
       <form>
         <header class="dialog-header">
-          <h2 id="native-release-title">本体・アダプターの更新</h2>
+          <h2 id="native-release-title">アプリの更新</h2>
           <button type="button" data-close>閉じる</button>
         </header>
-        <ul class="device-list" aria-label="インストール済みの版"></ul>
-        <label for="native-archive">署名済みの本体・アダプター ZIP</label>
-        <input id="native-archive" name="archive" type="file" accept=".zip" required>
-        <label for="native-signature">署名ファイル</label>
-        <input id="native-signature" name="signature" type="file" accept=".sig,text/plain" required>
-        <p>本体は次にランチャーで起動したとき、アダプターは次の AI 実行から切り替わります。</p>
+        <a id="native-release-repository" target="_blank" rel="noopener" hidden>GitHub の配布元を開く</a>
+        <ul class="device-list" aria-label="アプリとアダプター"></ul>
+        <p>本体と Web UI は次のランチャー起動時に切り替わります。アダプターは次の AI 実行から有効になります。</p>
+        <fieldset id="native-release-upload" hidden disabled>
+          <label for="native-archive">署名済みの本体・アダプター ZIP</label>
+          <input id="native-archive" name="archive" type="file" accept=".zip" required>
+          <label for="native-signature">署名ファイル</label>
+          <input id="native-signature" name="signature" type="file" accept=".sig,text/plain" required>
+          <button type="submit" class="primary-button">検証して登録</button>
+        </fieldset>
         <p role="status" hidden></p>
         <p role="alert" class="chat-error" hidden></p>
-        <button type="submit" class="primary-button">検証して登録</button>
       </form>
     </dialog>
     <dialog id="diagnostics-dialog" aria-labelledby="diagnostics-title">

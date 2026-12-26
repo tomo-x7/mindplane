@@ -3,6 +3,7 @@ package nativerelease
 import (
 	"archive/zip"
 	"bytes"
+	"crypto/ed25519"
 	"crypto/sha256"
 	"debug/elf"
 	"debug/macho"
@@ -58,9 +59,12 @@ func BuildPackage(programPath, privateKey string, release Manifest) ([]byte, str
 	if !release.valid() || !matchesTarget(program, release.OS, release.Arch) {
 		return nil, "", invalidPackage
 	}
-	key, err := releaseauth.Private(privateKey)
-	if err != nil {
-		return nil, "", err
+	var key ed25519.PrivateKey
+	if privateKey != "" {
+		key, err = releaseauth.Private(privateKey)
+		if err != nil {
+			return nil, "", err
+		}
 	}
 	manifest, err := json.Marshal(release)
 	if err != nil {
@@ -68,24 +72,26 @@ func BuildPackage(programPath, privateKey string, release Manifest) ([]byte, str
 	}
 	var output bytes.Buffer
 	archive := zip.NewWriter(&output)
-	for _, member := range []struct {
-		name string
-		data []byte
-	}{
-		{"manifest.json", manifest},
-		{"manifest.sig", []byte(releaseauth.Sign(key, manifest))},
-		{"program", program},
-	} {
-		entry, err := archive.Create(member.name)
+	members := map[string][]byte{"manifest.json": manifest, "program": program}
+	names := []string{"manifest.json", "program"}
+	if key != nil {
+		members["manifest.sig"] = []byte(releaseauth.Sign(key, manifest))
+		names = append(names, "manifest.sig")
+	}
+	for _, name := range names {
+		entry, err := archive.Create(name)
 		if err != nil {
 			return nil, "", err
 		}
-		if _, err := entry.Write(member.data); err != nil {
+		if _, err := entry.Write(members[name]); err != nil {
 			return nil, "", err
 		}
 	}
 	if err := archive.Close(); err != nil {
 		return nil, "", err
+	}
+	if key == nil {
+		return output.Bytes(), "", nil
 	}
 	return output.Bytes(), releaseauth.Sign(key, output.Bytes()), nil
 }

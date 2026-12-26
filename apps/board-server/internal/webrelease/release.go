@@ -46,7 +46,7 @@ type manifest struct {
 
 // Manager serves the bundled UI or a verified version installed by the Owner.
 type Manager struct {
-	builtin string
+	builtin fs.FS
 	root    string
 	key     ed25519.PublicKey
 	mu      sync.RWMutex
@@ -57,7 +57,14 @@ func Open(builtin, root, publicKeyFile string) (*Manager, error) {
 	if info, err := os.Stat(filepath.Join(builtin, "index.html")); err != nil || !info.Mode().IsRegular() {
 		return nil, fmt.Errorf("Web UI missing in %q; run npm ci and npm run build", builtin)
 	}
+	return OpenFS(os.DirFS(builtin), root, publicKeyFile)
+}
+
+func OpenFS(builtin fs.FS, root, publicKeyFile string) (*Manager, error) {
 	manager := &Manager{builtin: builtin, root: root, state: releaseState{Current: "builtin"}}
+	if !manager.exists("builtin") {
+		return nil, errors.New("Web UI does not contain index.html")
+	}
 	if publicKeyFile == "" {
 		return manager, nil
 	}
@@ -82,18 +89,18 @@ func Open(builtin, root, publicKeyFile string) (*Manager, error) {
 	return manager, nil
 }
 
-func (manager *Manager) path(version string) string {
+func (manager *Manager) files(version string) fs.FS {
 	if version == "builtin" {
 		return manager.builtin
 	}
-	return filepath.Join(manager.root, version)
+	return os.DirFS(filepath.Join(manager.root, version))
 }
 
 func (manager *Manager) exists(version string) bool {
 	if version != "builtin" && !validVersion(version) {
 		return false
 	}
-	info, err := os.Stat(filepath.Join(manager.path(version), "index.html"))
+	info, err := fs.Stat(manager.files(version), "index.html")
 	return err == nil && info.Mode().IsRegular()
 }
 
@@ -106,12 +113,12 @@ func (manager *Manager) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	state := manager.state
 	manager.mu.RUnlock()
 
-	current := manager.path(state.Current)
+	current := manager.files(state.Current)
 	if strings.HasPrefix(r.URL.Path, "/assets/") {
 		name := strings.TrimPrefix(r.URL.Path, "/")
 		if fs.ValidPath(name) && state.Previous != "" {
-			if _, err := os.Stat(filepath.Join(current, filepath.FromSlash(name))); errors.Is(err, os.ErrNotExist) {
-				current = manager.path(state.Previous)
+			if _, err := fs.Stat(current, name); errors.Is(err, os.ErrNotExist) {
+				current = manager.files(state.Previous)
 			}
 		}
 	} else {
@@ -121,7 +128,7 @@ func (manager *Manager) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		r.Header.Del("If-Modified-Since")
 		r.Header.Del("If-None-Match")
 	}
-	http.FileServer(http.Dir(current)).ServeHTTP(w, r)
+	http.FileServerFS(current).ServeHTTP(w, r)
 }
 
 func (manager *Manager) Register(mux *http.ServeMux) {
@@ -181,7 +188,7 @@ func (manager *Manager) install(data []byte) (releaseState, error) {
 	}
 	manager.mu.Lock()
 	defer manager.mu.Unlock()
-	dest := manager.path(release.Version)
+	dest := filepath.Join(manager.root, release.Version)
 	if _, err := os.Stat(dest); err == nil {
 		return manager.state, errConflict
 	} else if !errors.Is(err, os.ErrNotExist) {

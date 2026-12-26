@@ -6,6 +6,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io/fs"
 	"log"
 	"net"
 	"net/http"
@@ -32,6 +33,8 @@ import (
 
 const defaultBoardPath = "data/board.mindplane"
 
+var bundledWeb fs.FS
+
 // Run starts the local Board Server with the given CLI arguments.
 func Run(args []string) error {
 	flags := flag.NewFlagSet("mindplane", flag.ContinueOnError)
@@ -46,11 +49,12 @@ func Run(args []string) error {
 	issuer := flags.String("access-issuer", "", "Cloudflare Access HTTPS team domain")
 	audience := flags.String("access-audience", "", "Cloudflare Access application audience")
 	email := flags.String("access-owner", "", "single Owner email admitted by Cloudflare Access")
-	ui := flags.String("ui", "apps/web/dist", "directory containing the built Web UI")
+	ui := flags.String("ui", "", "override the bundled Web UI with a directory (source build defaults to apps/web/dist)")
 	uiKey := flags.String("ui-release-key", "", "trusted Ed25519 Web UI signing public key (PEM)")
 	uiRoot := flags.String("ui-releases", "", "directory holding installed Web UI releases")
 	nativeKey := flags.String("native-release-key", "", "trusted Ed25519 native release public key (PEM)")
-	nativeRoot := flags.String("native-releases", "", "directory holding signed Board Server and adapter releases")
+	nativeRoot := flags.String("native-releases", "", "directory holding Board Server and adapter releases")
+	releaseRepo := flags.String("release-repo", "", "trusted public GitHub repository URL for release updates")
 	boardPath := flags.String("board", defaultBoardPath, "board state file")
 	aiConfig := flags.String("ai-config", "", "path to a trusted local AI provider configuration")
 	aiProviders := flags.String("ai-providers", "", "directory of trusted local AI provider JSON configurations")
@@ -75,7 +79,16 @@ func Run(args []string) error {
 	if *uiRoot == "" {
 		*uiRoot = filepath.Join(filepath.Dir(*boardPath), "web-releases")
 	}
-	web, err := webrelease.Open(*ui, *uiRoot, *uiKey)
+	var web *webrelease.Manager
+	var err error
+	if *ui == "" && bundledWeb != nil {
+		web, err = webrelease.OpenFS(bundledWeb, *uiRoot, *uiKey)
+	} else {
+		if *ui == "" {
+			*ui = "apps/web/dist"
+		}
+		web, err = webrelease.Open(*ui, *uiRoot, *uiKey)
+	}
 	if err != nil {
 		return err
 	}
@@ -90,11 +103,11 @@ func Run(args []string) error {
 
 	var native *nativerelease.Manager
 	var resolveAdapter func(string) (string, error)
-	if *nativeKey != "" {
+	if *nativeKey != "" || *releaseRepo != "" {
 		if *nativeRoot == "" {
 			*nativeRoot = filepath.Join(filepath.Dir(*boardPath), "native-releases")
 		}
-		native, err = nativerelease.Open(*nativeRoot, *nativeKey)
+		native, err = nativerelease.OpenWithGitHub(*nativeRoot, *nativeKey, *releaseRepo)
 		if err != nil {
 			return err
 		}

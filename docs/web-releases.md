@@ -1,4 +1,6 @@
-# Web UI の更新とロールバック
+# Web UI の手動更新とロールバック
+
+通常の GitHub 配布では、Web UI は Board Server に組み込まれています。このページは署名付き ZIP で Web UI を個別に運用する既存環境向けです。[GitHub Releases で更新する](native-releases.md)
 
 Web UI を Board Server と別に更新できます。オーナーが、信頼する配布元の Ed25519 公開鍵をホストに指定します。署名が正しく、API バージョンが互換の ZIP だけを管理画面で適用できます。
 

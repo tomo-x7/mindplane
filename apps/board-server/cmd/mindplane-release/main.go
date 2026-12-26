@@ -32,7 +32,7 @@ func main() {
 
 func execute(args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: mindplane-release <package|install|list|rollback|run> [options]")
+		return errors.New("usage: mindplane-release <package|update|install|list|rollback|run> [options]")
 	}
 	action := args[0]
 	if action == "package" {
@@ -41,20 +41,25 @@ func execute(args []string) error {
 	flags := flag.NewFlagSet(action, flag.ContinueOnError)
 	root := flags.String("root", "data/native-releases", "component release directory")
 	key := flags.String("key", "", "trusted Ed25519 public key in PEM format")
+	repository := flags.String("repo", "", "trusted public GitHub release repository URL")
 	slot := flags.String("slot", "board-server", "board-server or adapter-NAME")
 	archive := flags.String("archive", "", "signed ZIP file to install")
+	tag := flags.String("tag", "", "stable GitHub release tag, defaults to the latest release")
 	if err := flags.Parse(args[1:]); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return nil
 		}
 		return err
 	}
-	manager, err := nativerelease.Open(*root, *key)
+	manager, err := nativerelease.OpenWithGitHub(*root, *key, *repository)
 	if err != nil {
 		return err
 	}
 	ctx := context.Background()
 	switch action {
+	case "update":
+		state, err := manager.UpdateFromGitHub(ctx, *slot, *tag)
+		return display(state, err)
 	case "install":
 		data, err := boundedFile(*archive, nativerelease.MaxPackage)
 		if err != nil {
@@ -77,16 +82,24 @@ func execute(args []string) error {
 		if err != nil {
 			return err
 		}
-		return runProgram(path, flags.Args())
+		childArgs := flags.Args()
+		if *slot == "board-server" && *repository != "" {
+			config := []string{"-release-repo", *repository, "-native-releases", *root}
+			if *key != "" {
+				config = append(config, "-native-release-key", *key)
+			}
+			childArgs = append(config, childArgs...)
+		}
+		return runProgram(path, childArgs)
 	default:
-		return errors.New("unknown action; use package, install, list, rollback, or run")
+		return errors.New("unknown action; use package, update, install, list, rollback, or run")
 	}
 }
 
 func packageRelease(args []string) error {
 	flags := flag.NewFlagSet("package", flag.ContinueOnError)
 	binary := flags.String("binary", "", "compiled executable to package")
-	key := flags.String("key", "", "Ed25519 private key in PEM format")
+	key := flags.String("key", "", "optional Ed25519 private key for manually installed packages")
 	out := flags.String("out", "", "output ZIP filename")
 	slot := flags.String("slot", "board-server", "board-server or adapter-NAME")
 	version := flags.String("version", "", "release version")
@@ -107,7 +120,10 @@ func packageRelease(args []string) error {
 	if err := disk.WriteAtomic(*out, pkg); err != nil {
 		return err
 	}
-	return disk.WriteAtomic(*out+".sig", []byte(signature+"\n"))
+	if signature != "" {
+		return disk.WriteAtomic(*out+".sig", []byte(signature+"\n"))
+	}
+	return nil
 }
 
 func display(data any, err error) error {

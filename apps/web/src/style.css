@@ -477,3 +477,11 @@ dialog select {
 .chat-approval { display: flex; flex-wrap: wrap; gap: .35rem; padding: .45rem; border: 1px solid #c3d1bd; border-radius: .4rem; }
 .chat-approval p, .chat-approval pre { flex-basis: 100%; margin: 0; font-size: .73rem; }
 .chat-approval pre { max-height: 6rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+#native-release-upload:not([hidden]) {
+  display: grid;
+  gap: .45rem;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}

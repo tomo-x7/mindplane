@@ -34,23 +34,39 @@ type State struct {
 }
 
 type Manager struct {
-	root string
-	key  ed25519.PublicKey
+	root   string
+	key    ed25519.PublicKey
+	github *githubSource
 }
 
 func Open(root, publicKey string) (*Manager, error) {
-	if root == "" || publicKey == "" {
-		return nil, errors.New("native release directory and Ed25519 public key are required")
+	return OpenWithGitHub(root, publicKey, "")
+}
+
+func OpenWithGitHub(root, publicKey, repository string) (*Manager, error) {
+	if root == "" || (publicKey == "" && repository == "") {
+		return nil, errors.New("native releases require a directory and a GitHub repository or Ed25519 public key")
 	}
 	root, err := filepath.Abs(root)
 	if err != nil {
 		return nil, err
 	}
-	key, err := releaseauth.Public(publicKey)
-	if err != nil {
-		return nil, err
+	manager := &Manager{root: root}
+	if publicKey != "" {
+		key, err := releaseauth.Public(publicKey)
+		if err != nil {
+			return nil, err
+		}
+		manager.key = key
 	}
-	return &Manager{root: root, key: key}, nil
+	if repository != "" {
+		source, err := newGitHubSource(repository)
+		if err != nil {
+			return nil, err
+		}
+		manager.github = source
+	}
+	return manager, nil
 }
 
 func (manager *Manager) State(slot string) (State, error) {
@@ -118,12 +134,19 @@ func (manager *Manager) lock(ctx context.Context, slot string) (string, func(), 
 }
 
 func (manager *Manager) Install(ctx context.Context, archive []byte, signature string) (State, error) {
-	if len(archive) > MaxPackage || !releaseauth.Verify(manager.key, archive, signature) {
+	if len(manager.key) == 0 || len(archive) > MaxPackage || !releaseauth.Verify(manager.key, archive, signature) {
 		return State{}, invalidPackage
 	}
-	manifest, metadata, metadataSignature, program, err := manager.unpack(archive)
+	return manager.install(ctx, archive, nil, "")
+}
+
+func (manager *Manager) install(ctx context.Context, archive []byte, origin *githubOrigin, slot string) (State, error) {
+	manifest, metadata, metadataSignature, program, err := manager.unpack(archive, origin != nil)
 	if err != nil {
 		return State{}, err
+	}
+	if origin != nil && (manifest.Slot != slot || manifest.Version != origin.Tag[1:]) {
+		return State{}, invalidPackage
 	}
 	folder, unlock, err := manager.lock(ctx, manifest.Slot)
 	if err != nil {
@@ -135,11 +158,20 @@ func (manager *Manager) Install(ctx context.Context, archive []byte, signature s
 		return State{}, err
 	}
 	destination := filepath.Join(folder, "v-"+manifest.Version)
-	if _, err := os.Lstat(destination); !errors.Is(err, os.ErrNotExist) {
-		if err == nil {
-			return State{}, errConflict
+	if origin != nil && !newerRelease(origin.Tag, previous.Current) {
+		if previous.Current == manifest.Version {
+			return manager.reuseGitHubVersion(destination, manifest, *origin, previous)
 		}
-		return State{}, err
+		return State{}, errOldRelease
+	}
+	if _, err := os.Lstat(destination); !errors.Is(err, os.ErrNotExist) {
+		if err != nil {
+			return State{}, err
+		}
+		if origin != nil {
+			return manager.reuseGitHubVersion(destination, manifest, *origin, previous)
+		}
+		return State{}, errConflict
 	}
 	staging, err := os.MkdirTemp(folder, ".native-")
 	if err != nil {
@@ -149,8 +181,18 @@ func (manager *Manager) Install(ctx context.Context, archive []byte, signature s
 	if err := disk.WriteAtomic(filepath.Join(staging, "manifest.json"), metadata); err != nil {
 		return State{}, err
 	}
-	if err := disk.WriteAtomic(filepath.Join(staging, "manifest.sig"), metadataSignature); err != nil {
-		return State{}, err
+	if origin == nil {
+		if err := disk.WriteAtomic(filepath.Join(staging, "manifest.sig"), metadataSignature); err != nil {
+			return State{}, err
+		}
+	} else {
+		data, err := json.Marshal(origin)
+		if err != nil {
+			return State{}, err
+		}
+		if err := disk.WriteAtomic(filepath.Join(staging, "github.json"), data); err != nil {
+			return State{}, err
+		}
 	}
 	programFile := filepath.Join(staging, executable())
 	if err := disk.WriteAtomic(programFile, program); err != nil {
@@ -169,9 +211,27 @@ func (manager *Manager) Install(ctx context.Context, archive []byte, signature s
 	return state, err
 }
 
-func (manager *Manager) unpack(archive []byte) (manifest Manifest, metadata, signature, program []byte, err error) {
+func (manager *Manager) reuseGitHubVersion(directory string, manifest Manifest, origin githubOrigin, state State) (State, error) {
+	record, err := readGitHubOrigin(directory)
+	if err != nil || record != origin {
+		return State{}, errConflict
+	}
+	if _, err := manager.verifyProgram(manifest.Slot, manifest.Version); err != nil {
+		return State{}, err
+	}
+	if state.Current == manifest.Version {
+		return state, nil
+	}
+	return writeState(filepath.Dir(directory), State{manifest.Slot, manifest.Version, state.Current})
+}
+
+func (manager *Manager) unpack(archive []byte, fromGitHub bool) (manifest Manifest, metadata, signature, program []byte, err error) {
 	reader, err := zip.NewReader(bytes.NewReader(archive), int64(len(archive)))
-	if err != nil || len(reader.File) != 3 {
+	wantFiles := 3
+	if fromGitHub {
+		wantFiles = 2
+	}
+	if err != nil || len(reader.File) != wantFiles {
 		return manifest, nil, nil, nil, invalidPackage
 	}
 	files := make(map[string]*zip.File)
@@ -184,10 +244,17 @@ func (manager *Manager) unpack(archive []byte) (manifest Manifest, metadata, sig
 	if metadata, err = zipMember(files["manifest.json"], 4096); err != nil {
 		return
 	}
-	if signature, err = zipMember(files["manifest.sig"], 256); err != nil {
-		return
+	if !fromGitHub {
+		signature, err = zipMember(files["manifest.sig"], 256)
+		if err != nil {
+			return
+		}
+		if !releaseauth.Verify(manager.key, metadata, string(signature)) {
+			err = invalidPackage
+			return
+		}
 	}
-	if manifest, err = manager.checkManifest(metadata, signature); err != nil {
+	if manifest, err = checkManifest(metadata); err != nil {
 		return
 	}
 	if program, err = zipMember(files["program"], maxProgram); err != nil {
@@ -215,9 +282,9 @@ func zipMember(file *zip.File, limit int64) ([]byte, error) {
 	return content, nil
 }
 
-func (manager *Manager) checkManifest(metadata, signature []byte) (Manifest, error) {
+func checkManifest(metadata []byte) (Manifest, error) {
 	var manifest Manifest
-	if !releaseauth.Verify(manager.key, metadata, string(signature)) || json.Unmarshal(metadata, &manifest) != nil ||
+	if json.Unmarshal(metadata, &manifest) != nil ||
 		!manifest.valid() || manifest.OS != runtime.GOOS || manifest.Arch != runtime.GOARCH {
 		return Manifest{}, invalidPackage
 	}
@@ -275,12 +342,18 @@ func (manager *Manager) verifyProgram(slot, version string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	signature, err := readFile(filepath.Join(folder, "manifest.sig"), 256)
-	if err != nil {
-		return "", err
-	}
-	manifest, err := manager.checkManifest(metadata, signature)
+	manifest, err := checkManifest(metadata)
 	if err != nil || manifest.Slot != slot || manifest.Version != version {
+		return "", invalidPackage
+	}
+	signature, err := readFile(filepath.Join(folder, "manifest.sig"), 256)
+	if errors.Is(err, os.ErrNotExist) && manager.github != nil {
+		origin, err := readGitHubOrigin(folder)
+		if err != nil || origin.Repository != manager.github.repository || origin.Tag != "v"+version ||
+			origin.Asset != assetName(slot) || !digestPattern.MatchString(origin.Digest) {
+			return "", invalidPackage
+		}
+	} else if err != nil || len(manager.key) == 0 || !releaseauth.Verify(manager.key, metadata, string(signature)) {
 		return "", invalidPackage
 	}
 	programFile := filepath.Join(folder, executable())
@@ -295,6 +368,18 @@ func (manager *Manager) verifyProgram(slot, version string) (string, error) {
 		return "", invalidPackage
 	}
 	return programFile, nil
+}
+
+func readGitHubOrigin(folder string) (githubOrigin, error) {
+	record, err := readFile(filepath.Join(folder, "github.json"), 4096)
+	if err != nil {
+		return githubOrigin{}, err
+	}
+	var origin githubOrigin
+	if err := json.Unmarshal(record, &origin); err != nil {
+		return githubOrigin{}, invalidPackage
+	}
+	return origin, nil
 }
 
 func (manager *Manager) ResolveAdapter(slot string) (string, error) {

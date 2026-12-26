@@ -76,12 +76,15 @@ export async function setupReleases(flush) {
 export async function setupNativeReleases(flush) {
   const endpoint = '/api/native-releases'
   const open = document.querySelector('#manage-native-release')
+  if (!open) return
   const dialog = document.querySelector('#native-release-dialog')
   const form = dialog.querySelector('form')
   const list = form.querySelector('ul')
   const status = form.querySelector('[role="status"]')
   const alert = form.querySelector('[role="alert"]')
-  const submit = form.querySelector('[type="submit"]')
+  const upload = form.querySelector('#native-release-upload')
+  const repository = form.querySelector('#native-release-repository')
+  let source
   let busy = false
 
   function message(node, text) {
@@ -89,26 +92,70 @@ export async function setupNativeReleases(flush) {
     node.hidden = !text
   }
 
+  function button(text, action) {
+    const control = document.createElement('button')
+    control.type = 'button'
+    control.textContent = text
+    control.addEventListener('click', action)
+    return control
+  }
+
+  function githubUpdate(slot) {
+    const path = `${endpoint}/${encodeURIComponent(slot)}/update`
+    const check = button('更新を確認', async () => {
+      if (busy) return
+      check.disabled = true
+      message(status, '')
+      message(alert, '')
+      try {
+        const response = await fetch(path, { cache: 'no-store' })
+        if (response.status === 404) throw new Error('この環境で使える GitHub Release が見つかりませんでした')
+        if (!response.ok) throw new Error('GitHub の更新情報を取得できませんでした')
+        const update = await response.json()
+        if (!update.available) {
+          message(status, '登録済みの版より新しい Release はありません')
+          return
+        }
+        const install = button(`${update.tag} を登録`, () => change(async () => {
+          const result = await fetch(path, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ tag: update.tag }),
+          })
+          if (!result.ok) throw new Error('GitHub の配布ファイルを検証・登録できませんでした')
+          return `${update.tag} を登録しました`
+        }))
+        check.replaceWith(install)
+      } catch (error) {
+        message(alert, error.message)
+      } finally {
+        check.disabled = false
+      }
+    })
+    return check
+  }
+
   async function refresh() {
     const response = await fetch(endpoint, { cache: 'no-store' })
     if (!response.ok) throw new Error('インストール済みの版を確認できませんでした')
     const releases = await response.json()
+    if (source.repository && !releases.some(({ slot }) => slot === 'board-server')) {
+      releases.unshift({ slot: 'board-server' })
+    }
     list.replaceChildren()
     for (const { slot, current, previous } of releases) {
       const row = document.createElement('li')
       const label = document.createElement('span')
-      label.textContent = `${slot === 'board-server' ? 'Board Server' : slot.slice(8)} ${current}`
+      const name = slot === 'board-server' ? (source.repository ? '本体と Web UI' : 'Board Server') : slot.slice(8)
+      label.textContent = current ? `${name} · 登録版 ${current}` : name
       row.append(label)
+      if (source.repository) row.append(githubUpdate(slot))
       if (previous) {
-        const rollback = document.createElement('button')
-        rollback.type = 'button'
-        rollback.textContent = `${previous} に戻す`
-        rollback.addEventListener('click', () => change(async () => {
+        row.append(button(`${previous} に戻す`, () => change(async () => {
           const response = await fetch(`${endpoint}/${encodeURIComponent(slot)}/rollback`, { method: 'POST' })
           if (!response.ok) throw new Error('直前の版に戻せませんでした')
           return '直前の版に切り替えました'
-        }))
-        row.append(rollback)
+        })))
       }
       list.append(row)
     }
@@ -117,7 +164,8 @@ export async function setupNativeReleases(flush) {
   async function change(request) {
     if (busy) return
     busy = true
-    submit.disabled = true
+    const controls = [...dialog.querySelectorAll('button:not([data-close])')].filter((control) => !control.disabled)
+    controls.forEach((control) => { control.disabled = true })
     message(status, '')
     message(alert, '')
     try {
@@ -127,19 +175,28 @@ export async function setupNativeReleases(flush) {
     } catch (error) {
       message(alert, error.message)
     } finally {
-      submit.disabled = false
+      controls.forEach((control) => { control.disabled = false })
       busy = false
     }
   }
 
   try {
+    const response = await fetch(`${endpoint}/source`, { cache: 'no-store' })
+    if (!response.ok && response.status !== 404) return
+    source = response.ok ? await response.json() : { signedUpload: true }
     await refresh()
   } catch {
     return
   }
+  upload.hidden = upload.disabled = !source.signedUpload
+  if (source.repository) {
+    repository.href = `${source.repository}/releases`
+    repository.hidden = false
+  }
   open.hidden = false
   open.addEventListener('click', async () => {
     dialog.showModal()
+    if (busy) return
     message(status, '')
     message(alert, '')
     try {
@@ -151,6 +208,7 @@ export async function setupNativeReleases(flush) {
   form.querySelector('[data-close]').addEventListener('click', () => dialog.close())
   form.addEventListener('submit', (event) => {
     event.preventDefault()
+    if (!source.signedUpload) return
     change(async () => {
       const signature = (await form.elements.signature.files[0].text()).trim()
       const response = await fetch(endpoint, {
