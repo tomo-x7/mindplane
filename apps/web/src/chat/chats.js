@@ -11,7 +11,7 @@ function button(label, onClick) {
   return element
 }
 
-export function transcript(userLabel = '自分') {
+export function transcript(userLabel = '自分', extract) {
   const list = document.createElement('ol')
   list.className = 'transcript'
   list.setAttribute('aria-label', '会話履歴')
@@ -28,7 +28,7 @@ export function transcript(userLabel = '自分') {
       previous = []
     }
     for (const message of messages.slice(previous.length)) {
-      list.insertBefore(messageItem(message, true, userLabel), draft.parentNode === list ? draft : null)
+      list.insertBefore(messageItem(message, true, userLabel, extract), draft.parentNode === list ? draft : null)
     }
     previous = messages
     if (partial) {
@@ -43,7 +43,25 @@ export function transcript(userLabel = '自分') {
   return { list, update }
 }
 
-function messageItem(message, saved = true, userLabel = '自分') {
+function mermaidBlocks(answer) {
+  const diagrams = []
+  let fence
+  for (const line of answer.split('\n')) {
+    const match = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line)
+    if (!fence) {
+      if (match) fence = { marker: match[1], diagram: /^mermaid(?:\s|$)/i.test(match[2].trim()), lines: [] }
+    } else if (match && match[1].startsWith(fence.marker) && !match[2].trim()) {
+      const source = fence.lines.join('\n').trim()
+      if (source) diagrams.push(source)
+      fence = undefined
+    } else if (fence.diagram) {
+      fence.lines.push(line)
+    }
+  }
+  return diagrams
+}
+
+function messageItem(message, saved = true, userLabel = '自分', extract) {
   const item = document.createElement('li')
   item.dataset.role = message.role
   const author = document.createElement('span')
@@ -53,8 +71,19 @@ function messageItem(message, saved = true, userLabel = '自分') {
   text.textContent = message.text
   item.append(author, text)
   if (saved && message.role === 'assistant') {
+    const actions = document.createElement('div')
+    actions.className = 'answer-actions'
     const play = playbackButton(message.text)
-    if (play) item.append(play)
+    if (play) actions.append(play)
+    if (extract && message.text.trim()) {
+      actions.append(button('回答を配置', () => extract.text(message.text)))
+      const diagrams = mermaidBlocks(message.text)
+      for (const [index, source] of diagrams.entries()) {
+        const label = diagrams.length === 1 ? 'Mermaid を配置' : `Mermaid ${index + 1} を配置`
+        actions.append(button(label, () => extract.diagram(source)))
+      }
+    }
+    if (actions.childElementCount) item.append(actions)
   }
   return item
 }
@@ -176,7 +205,7 @@ export function composer(provider, send, stop, approve) {
   return { box, update }
 }
 
-export function setupChats(chats, views, cards, context, changed, flush, provider) {
+export function setupChats(chats, views, cards, context, changed, flush, provider, extract) {
   const sidebar = document.querySelector('#chat-panel')
   const toggle = document.querySelector('#toggle-chats')
   const list = document.querySelector('#chat-list')
@@ -246,7 +275,7 @@ export function setupChats(chats, views, cards, context, changed, flush, provide
   }
 
   function conversation(chat) {
-    const history = transcript(chat.guestOwner ? 'ゲスト' : '自分')
+    const history = transcript(chat.guestOwner ? 'ゲスト' : '自分', extract)
     const input = chat.guestOwner ? null : composer(provider, async (id, text) => {
       if (!await flush()) throw new Error('メッセージ送信前にボードを保存できませんでした')
       await connection.submit(chat.id, id, text)

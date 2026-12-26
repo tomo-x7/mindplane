@@ -72,7 +72,7 @@ async function relayedSession(url, fragment, token) {
   }
 }
 
-export function setupGuestChats(board, cards, context, session, provider, flush) {
+export function setupGuestChats(board, cards, context, session, provider, flush, extract) {
   const sidebar = document.querySelector('#chat-panel')
   const toggle = document.querySelector('#toggle-chats')
   const list = document.querySelector('#chat-list')
@@ -165,7 +165,7 @@ export function setupGuestChats(board, cards, context, session, provider, flush)
   }
 
   function conversation(chat) {
-    const history = transcript(writable(chat) ? '自分' : chat.guestOwner ? 'ゲスト' : 'オーナー')
+    const history = transcript(writable(chat) ? '自分' : chat.guestOwner ? 'ゲスト' : 'オーナー', extract)
     const input = writable(chat) ? composer(provider, async (id, text) => {
       if (!await flush()) throw new Error('メッセージ送信前にボードを保存できませんでした')
       await connection.submit(chat.id, id, text)

@@ -213,12 +213,28 @@ async function openBoard(guest) {
   const context = setupContext(initial, store, editor, changed, Boolean(guest))
   store.listen(changed, { source: 'user' })
   const cards = canvasCards(editor, document.querySelector('#cards'))
-  const syncCharts = setupCharts(initial.objects, cards, changed, viewer)
+  const { sync: syncCharts, fromAnswer } = setupCharts(initial.objects, cards, changed, viewer)
   const syncFrames = setupFrames(initial.objects, cards, changed, viewer)
+  const extract = viewer ? undefined : {
+    text(text) {
+      if (editor.readonly) return
+      const id = `shape:${crypto.randomUUID()}`
+      const width = 340
+      store.put({
+        id, typeName: 'shape', type: 'text', ...cards.centered(width, 120), rot: 0, z: store.maxZ() + 1,
+        props: { text, w: width, autosize: false, font: 'sans', color: 'black', size: 'm', scale: 1 },
+      }, 'user')
+      editor.setTool('select')
+      editor.setSelection([id])
+    },
+    diagram(source) {
+      if (!editor.readonly) fromAnswer(source)
+    },
+  }
   const provider = await loadingProvider
   if (guest) {
     showGuestMode(guest)
-    syncChats = setupGuestChats(initial, cards, context, guest, provider, flush)
+    syncChats = setupGuestChats(initial, cards, context, guest, provider, flush, extract)
     function watchHTTPS() {
       const guestEvents = new EventSource('/api/guest/events')
       guestEvents.addEventListener('message', (event) => receiveRevision(Number(event.data), 'guest'))
@@ -257,7 +273,7 @@ async function openBoard(guest) {
       watchHTTPS()
     }
   } else {
-    syncChats = setupChats(initial.chats, initial.views, cards, context, changed, flush, provider)
+    syncChats = setupChats(initial.chats, initial.views, cards, context, changed, flush, provider, extract)
     setupSharing((incoming) => receiveRevision(incoming, 'guest'))
     setupJoinAI(flush)
     setupProviders(flush)

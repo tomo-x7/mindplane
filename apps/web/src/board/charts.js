@@ -66,12 +66,12 @@ export function setupCharts(objects, cards, changed, readOnly = false) {
   let editing
   let generation = 0
 
-  function open(object) {
+  function open(object, answerSource) {
     editing = object
     generation++
     submit.disabled = false
-    title.value = object?.title ?? '無題のチャート'
-    source.value = object?.source ?? defaultSource
+    title.value = object?.title ?? (answerSource ? 'AI のチャート' : '無題のチャート')
+    source.value = object?.source ?? answerSource ?? defaultSource
     error.hidden = true
     dialog.showModal()
     source.focus()
@@ -212,5 +212,5 @@ export function setupCharts(objects, cards, changed, readOnly = false) {
     cards.scheduleLayout()
   }
   sync()
-  return sync
+  return { sync, fromAnswer: (source) => open(undefined, source) }
 }
