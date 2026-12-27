@@ -20,6 +20,7 @@ type ChatRequest struct {
 	Turn            string                `json:"turn,omitempty"`
 	Message         string                `json:"message,omitempty"`
 	Title           string                `json:"title,omitempty"`
+	AutoTitle       bool                  `json:"autoTitle,omitempty"`
 	Source          string                `json:"source,omitempty"`
 	Text            string                `json:"text,omitempty"`
 	Status          string                `json:"status,omitempty"`
@@ -86,7 +87,7 @@ func (share *Share) chat(w http.ResponseWriter, r *http.Request) {
 func (share *Share) applyChat(actor board.GuestActor, request ChatRequest) (result ChatResult, err error) {
 	switch request.Action {
 	case "create":
-		err = share.board.CreateGuestChat(actor, request.Chat, strings.TrimSpace(request.Title), request.Source)
+		err = share.board.CreateGuestChat(actor, request.Chat, strings.TrimSpace(request.Title), request.Source, request.AutoTitle)
 	case "read":
 		result.ChatState, err = share.board.GuestChat(actor, request.Chat)
 	case "place":

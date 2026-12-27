@@ -17,6 +17,7 @@ export function setupContext(board, store, editor, changed, readOnly = false, la
   const encoder = new TextEncoder()
   let editingChat
   let editingSave
+  let editingChange
   let targetGroups
   let viewed
   let frame
@@ -64,9 +65,10 @@ export function setupContext(board, store, editor, changed, readOnly = false, la
     return value.shape.props?.text ?? value.shape.props?.label ?? shapeLabels[value.shape.type] ?? '描画'
   }
 
-  function open(chat, save) {
+  function open(chat, save, onChange) {
     editingChat = chat
     editingSave = save
+    editingChange = onChange
     targetGroups = []
     select.replaceChildren()
     const placeholder = new Option('参照先を選択', '', true, true)
@@ -100,7 +102,7 @@ export function setupContext(board, store, editor, changed, readOnly = false, la
     dialog.showModal()
   }
 
-  function panel(chat, { save, focusQuestion } = {}) {
+  function panel(chat, { save, onChange = changed, focusQuestion } = {}) {
     lasso?.stop(false)
     const section = document.createElement('section')
     section.className = 'chat-context'
@@ -108,7 +110,7 @@ export function setupContext(board, store, editor, changed, readOnly = false, la
     const button = document.createElement('button')
     button.type = 'button'
     button.textContent = 'コンテキストを追加'
-    button.addEventListener('click', () => open(chat, save))
+    button.addEventListener('click', () => open(chat, save, onChange))
     const list = document.createElement('ul')
     list.className = 'context-list'
     const notice = document.createElement('p')
@@ -123,7 +125,7 @@ export function setupContext(board, store, editor, changed, readOnly = false, la
         notice.hidden = true
         enclose.disabled = true
         try {
-          await addReferences(chat, targets, 'live', save)
+          await addReferences(chat, targets, 'live', save, onChange)
           notice.textContent = limited ? '中心に近い8件を追加しました。' : `参照先 ${targets.length} 件を追加しました。`
           focusQuestion?.()
         } catch (failure) {
@@ -136,7 +138,7 @@ export function setupContext(board, store, editor, changed, readOnly = false, la
       section.append(enclose)
     }
     section.append(notice, list)
-    viewed = { chat, list, save, notice }
+    viewed = { chat, list, save, onChange, notice }
     fingerprint = undefined
     refresh()
     return section
@@ -180,7 +182,7 @@ export function setupContext(board, store, editor, changed, readOnly = false, la
           if (current.save) await current.save({ removeReference: entry.id })
           else {
             chat.references = chat.references.filter((ref) => ref.id !== entry.id)
-            changed()
+            current.onChange()
           }
           refresh()
         } catch (failure) {
@@ -203,7 +205,7 @@ export function setupContext(board, store, editor, changed, readOnly = false, la
     })
   }
 
-  async function addReferences(chat, targets, selectedMode, save) {
+  async function addReferences(chat, targets, selectedMode, save, onChange) {
     if (save) {
       await save({ targets })
       refresh()
@@ -229,7 +231,7 @@ export function setupContext(board, store, editor, changed, readOnly = false, la
     const existing = (chat.references ?? []).filter((ref) => ref.mode !== 'live' || selectedMode !== 'live' ||
       !targets.some((target) => target.kind === ref.kind && target.targetId === ref.targetId))
     chat.references = [...existing, ...references]
-    changed()
+    onChange()
     refresh()
   }
 
@@ -241,7 +243,7 @@ export function setupContext(board, store, editor, changed, readOnly = false, la
     error.hidden = true
     submit.disabled = true
     try {
-      await addReferences(editingChat, targets, mode.value, editingSave)
+      await addReferences(editingChat, targets, mode.value, editingSave, editingChange)
       dialog.close()
     } catch (failure) {
       error.textContent = failure.message

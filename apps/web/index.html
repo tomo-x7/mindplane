@@ -17,7 +17,6 @@
         <button id="add-chart" type="button">Mermaid</button>
         <button id="add-frame" type="button">フレーム</button>
         <button id="add-attachment" type="button" hidden>資料を添付</button>
-        <button id="toggle-chats" type="button" aria-controls="chat-panel" aria-expanded="false">チャット</button>
         <button id="edit-memory" type="button">共有メモリ</button>
         <button id="share-board" type="button" hidden>共有</button>
         <button id="join-ai" type="button" hidden>自分の AI で参加</button>
@@ -40,21 +39,31 @@
       </div>
     </header>
     <div class="workspace">
-    <aside id="chat-panel" aria-label="チャット" hidden>
-      <form id="new-chat-form">
-        <label class="visually-hidden" for="new-chat-title">新しいチャット名</label>
-        <input id="new-chat-title" placeholder="新しいチャット名" maxlength="100" required>
-        <button type="submit">作成</button>
-      </form>
-      <ul id="chat-list" aria-label="チャット一覧"></ul>
-      <div id="current-chat"></div>
-    </aside>
-    <main aria-label="ホワイトボード">
-      <div id="surface">
-        <div id="board" aria-label="描画キャンバス"></div>
-        <div id="cards"></div>
-      </div>
-    </main>
+      <main aria-label="ホワイトボード">
+        <div id="surface">
+          <div id="board" aria-label="描画キャンバス"></div>
+          <div id="cards"></div>
+        </div>
+      </main>
+      <aside id="chat-panel" aria-labelledby="chat-panel-title" hidden>
+        <header class="chat-panel-header">
+          <h2 id="chat-panel-title">AI チャット</h2>
+          <button id="new-chat" type="button" aria-label="新しいチャット" title="新しいチャット">＋</button>
+          <details id="chat-history">
+            <summary>履歴</summary>
+            <ul id="chat-list" aria-label="チャット履歴"></ul>
+          </details>
+          <button id="close-chats" type="button" aria-label="チャットを閉じる" title="チャットを閉じる">×</button>
+        </header>
+        <p id="chat-notice" class="chat-error" role="alert" hidden></p>
+        <div id="current-chat"></div>
+      </aside>
+      <nav id="chat-rail" aria-label="サイドバー" hidden>
+        <button id="toggle-chats" type="button" aria-label="AI チャット" aria-controls="chat-panel" aria-expanded="false">
+          <span aria-hidden="true">✦</span>
+          <small aria-hidden="true">AI</small>
+        </button>
+      </nav>
     </div>
     <dialog id="boards-dialog" aria-labelledby="boards-title">
       <header class="dialog-header">

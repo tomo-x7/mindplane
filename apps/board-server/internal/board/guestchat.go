@@ -13,17 +13,17 @@ type GuestActor struct {
 	Discussion bool
 }
 
-func (board *Store) CreateGuestChat(actor GuestActor, id, title, source string) error {
+func (board *Store) CreateGuestChat(actor GuestActor, id, title, source string, autoTitle bool) error {
 	board.mu.Lock()
 	defer board.mu.Unlock()
 	state := board.state
 	if existing, ok := state.Chats[id]; ok {
-		if existing.GuestOwner == actor.ID && existing.Title == title && existing.SourceChat == source {
+		if existing.GuestOwner == actor.ID && existing.SourceChat == source && (existing.Title == title || autoTitle) {
 			return nil
 		}
 		return ErrGuestChat
 	}
-	chat := boardChat{ID: id, Title: title, GuestOwner: actor.ID, Messages: []Message{}, SourceChat: source}
+	chat := boardChat{ID: id, Title: title, AutoTitle: autoTitle && source == "", GuestOwner: actor.ID, Messages: []Message{}, SourceChat: source}
 	if source != "" {
 		original, ok := state.Chats[source]
 		if !ok || (!actor.Discussion && original.GuestOwner != actor.ID) {

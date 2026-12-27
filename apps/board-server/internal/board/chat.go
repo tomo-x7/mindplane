@@ -104,9 +104,15 @@ func (board *Store) beginTurn(chatID, turnID, text string, run bool, owner strin
 	if run {
 		status = TurnRunning
 	}
+	next := board.state
+	if chat.AutoTitle && len(chat.Messages) == 0 && *next.Revision < maxRevision {
+		chat.Title = firstMessageTitle(text, chat.Title)
+		chat.AutoTitle = false
+		revision := *next.Revision + 1
+		next.Revision = &revision
+	}
 	chat.Messages = append(slices.Clone(chat.Messages), Message{ID: turnID, Role: "user", Text: text})
 	chat.LastTurn = &Turn{ID: turnID, Status: status}
-	next := board.state
 	next.Chats = maps.Clone(next.Chats)
 	next.Chats[chatID] = chat
 	if err := board.commit(next); err != nil {
@@ -119,6 +125,18 @@ func (board *Store) beginTurn(chatID, turnID, text string, run bool, owner strin
 		return providerPrompt(next, chat, text), true, nil
 	}
 	return "", true, nil
+}
+
+func firstMessageTitle(message, fallback string) string {
+	title := []rune(strings.Join(strings.Fields(message), " "))
+	if len(title) == 0 {
+		return fallback
+	}
+	const limit = 48
+	if len(title) > limit {
+		return string(title[:limit]) + "…"
+	}
+	return string(title)
 }
 
 // FinishTurn saves the response and terminal status in one board transaction.

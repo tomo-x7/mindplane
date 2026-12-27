@@ -1,6 +1,7 @@
 import { connectPeer } from './peer.js'
 import { chooseGuestMode } from './join-ai.js'
 import { composer, transcript } from '../chat/chats.js'
+import { chatButton as button, chatDraft, setupChatPanel } from '../chat/panel.js'
 import { connectChats } from '../chat/connection.js'
 import { boardPath } from '../board/path.js'
 
@@ -74,29 +75,20 @@ async function relayedSession(url, fragment, token) {
 }
 
 export function setupGuestChats(board, cards, context, session, provider, flush, extract) {
-  const sidebar = document.querySelector('#chat-panel')
-  const toggle = document.querySelector('#toggle-chats')
-  const list = document.querySelector('#chat-list')
-  const current = document.querySelector('#current-chat')
-  const form = document.querySelector('#new-chat-form')
-  const titleInput = document.querySelector('#new-chat-title')
-  const notice = document.createElement('p')
-  notice.setAttribute('role', 'alert')
-  notice.className = 'chat-error'
-  notice.hidden = true
-  form.after(notice)
   const gallery = new Map()
   const runs = new Map()
   let selected
   let selectedView
+  let draft
+  const creating = new Map()
+  const panel = setupChatPanel(cards, context, {
+    available: Boolean(session.prefix || session.shareDiscussion),
+    create: session.prefix ? () => startDraft(true) : undefined,
+  })
+  const { current, notify } = panel
 
   function writable(chat) {
     return session.prefix && chat.guestOwner === session.id
-  }
-
-  function error(text) {
-    notice.textContent = text
-    notice.hidden = !text
   }
 
   function apply(id, state) {
@@ -132,52 +124,68 @@ export function setupGuestChats(board, cards, context, session, provider, flush,
     }
   }
 
-  function button(text, click) {
-    const button = document.createElement('button')
-    button.type = 'button'
-    button.textContent = text
-    button.addEventListener('click', click)
-    return button
-  }
-
   async function contribute(data) {
-    error('')
-    try {
-      if (!await flush()) throw new Error('ボードの変更を保存してから続けてください')
-      const res = await fetch(`${session.prefix}/api/contribution`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data),
-      })
-      if (!res.ok) throw new Error('ホストのボードに保存できませんでした')
-      if (data.action === 'context' && board.chats[data.chat]) {
-        const result = await res.json()
-        board.chats[data.chat].references = result.references ?? []
-        context.scheduleRefresh()
-      }
-      if (data.action === 'create') {
-        board.chats[data.chat] ??= {
-          id: data.chat, title: data.title, guestOwner: session.id, messages: [],
-        }
-        open(data.chat)
-      }
-      return true
-    } catch (failure) {
-      error(failure.message)
-      return false
+    if (!await flush()) throw new Error('ボードの変更を保存してから続けてください')
+    const res = await fetch(`${session.prefix}/api/contribution`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data),
+    })
+    if (!res.ok) throw new Error('ホストのボードに保存できませんでした')
+    if (data.action === 'context' && board.chats[data.chat]) {
+      const result = await res.json()
+      board.chats[data.chat].references = result.references ?? []
+      context.scheduleRefresh()
     }
   }
 
-  function newChat(title, source) {
-    return contribute({ action: 'create', chat: `chat:${crypto.randomUUID()}`, title, source })
+  async function saveChat(chat) {
+    if (creating.has(chat.id)) return creating.get(chat.id)
+    if (board.chats[chat.id]) return
+    const request = (async () => {
+      await contribute({
+        action: 'create', chat: chat.id, title: chat.title, autoTitle: chat.autoTitle, source: chat.sourceChatId,
+      })
+      Object.assign(chat, board.chats[chat.id])
+      board.chats[chat.id] = chat
+      if (draft === chat) draft = undefined
+      renderList()
+    })().finally(() => creating.delete(chat.id))
+    creating.set(chat.id, request)
+    return request
   }
 
-  function conversation(chat) {
+  async function forkChat(source) {
+    const chat = chatDraft(session.id)
+    chat.title = `${source.title.slice(0, 110)} のフォーク`
+    delete chat.autoTitle
+    chat.sourceChatId = source.id
+    chat.messages = structuredClone(source.messages)
+    await saveChat(chat)
+    open(chat.id, true, true)
+  }
+
+  async function placeChat(chat) {
+    await saveChat(chat)
+    await contribute({ action: 'place', chat: chat.id, ...cards.centered(305, 195) })
+  }
+
+  async function runAction(action) {
+    notify()
+    try {
+      await action()
+    } catch (error) {
+      notify(error.message)
+    }
+  }
+
+  function conversation(chat, draftInput) {
     const history = transcript(writable(chat) ? '自分' : chat.guestOwner ? 'ゲスト' : 'オーナー', extract)
     const input = writable(chat) ? composer(provider, async (id, text) => {
+      await saveChat(chat)
       if (!await flush()) throw new Error('メッセージ送信前にボードを保存できませんでした')
       await connection.submit(chat.id, id, text)
     }, (id) => connection.cancel(chat.id, id), (turn, request, option) => connection.approve(chat.id, turn, request, option),
     () => connection.resumeQueue(chat.id),
-    (turn, id, text) => connection.steer(chat.id, turn, id, text)) : null
+    (turn, id, text) => connection.steer(chat.id, turn, id, text), draftInput) : null
     function update() {
       const state = runs.get(chat.id)
       history.update(chat.messages, state?.turn?.partial, state?.narrations)
@@ -187,39 +195,58 @@ export function setupGuestChats(board, cards, context, session, provider, flush,
     return { nodes: input ? [history.list, input.box] : [history.list], update }
   }
 
-  function open(id) {
+  function renderList() {
+    panel.renderHistory(board.chats, selected, open)
+  }
+
+  function open(id, reveal = true, focus = false) {
+    const chat = board.chats[id] ?? (draft?.id === id ? draft : undefined)
+    if (!chat) return
     selected = id
-    sidebar.hidden = false
-    toggle.setAttribute('aria-expanded', 'true')
-    const chat = board.chats[id]
-    const heading = document.createElement('h2')
-    heading.textContent = chat.title
+    if (reveal) panel.show(true)
+    notify()
+    const heading = document.createElement('h3')
     current.replaceChildren(heading)
+    const fork = session.prefix && button('会話を分岐', () => runAction(() => forkChat(chat)))
     if (session.prefix) {
       const controls = document.createElement('div')
       controls.className = 'chat-controls'
-      controls.append(button('フォーク', () => newChat(`${chat.title.slice(0, 110)} のフォーク`, chat.id)))
-      if (writable(chat)) {
-        controls.append(button('キャンバスに配置', () => contribute({
-          action: 'place', chat: chat.id, ...cards.centered(305, 195),
-        })))
-      }
+      controls.append(fork)
+      if (writable(chat)) controls.append(button('キャンバスに配置', () => runAction(() => placeChat(chat))))
       current.append(controls)
     }
-    selectedView = conversation(chat)
+    const view = conversation(chat, panel.draft(id))
     if (writable(chat)) {
       current.append(context.panel(chat, {
         save: async (change) => {
-          if (!await contribute({ action: 'context', chat: chat.id, ...change })) {
-            throw new Error('参照先をホストのボードに保存できませんでした')
-          }
+          await saveChat(chat)
+          await contribute({ action: 'context', chat: chat.id, ...change })
         },
         focusQuestion: () => current.querySelector('.chat-composer textarea')?.focus(),
       }))
     } else context.stopLasso()
-    current.append(...selectedView.nodes)
-    update()
-    refresh(id)
+    current.append(...view.nodes)
+    selectedView = { update() {
+      if (heading.textContent !== chat.title) heading.textContent = heading.title = chat.title
+      if (fork) fork.hidden = !chat.messages.length
+      view.update()
+    } }
+    renderList()
+    selectedView.update()
+    if (board.chats[id]) refresh(id)
+    if (focus) current.querySelector('.chat-composer textarea')?.focus()
+  }
+
+  function startDraft(focus = false, reveal = true) {
+    if (!session.prefix) {
+      const empty = document.createElement('p')
+      empty.className = 'empty-chat'
+      empty.textContent = '共有されたチャットはまだありません'
+      current.replaceChildren(empty)
+      return
+    }
+    draft ??= chatDraft(session.id)
+    open(draft.id, reveal, focus)
   }
 
   function update() {
@@ -229,21 +256,14 @@ export function setupGuestChats(board, cards, context, session, provider, flush,
       cards.remove(id)
       gallery.delete(id)
     }
-    list.replaceChildren()
-    for (const chat of Object.values(board.chats)) {
-      const row = document.createElement('li')
-      const link = button(chat.title, () => open(chat.id))
-      link.className = 'chat-link'
-      if (selected === chat.id) link.setAttribute('aria-current', 'true')
-      row.append(link)
-      list.append(row)
-    }
+    renderList()
     for (const layout of Object.values(board.views)) {
       const chat = board.chats[layout.chatId]
       if (!chat) continue
       const existing = gallery.get(layout.id)
       if (existing) {
         Object.assign(existing.layout, layout)
+        existing.name.textContent = chat.title
         existing.conversation?.update()
         continue
       }
@@ -263,37 +283,34 @@ export function setupGuestChats(board, cards, context, session, provider, flush,
         card.append(body)
       }
       cards.mount(layout.id, card, layout)
-      gallery.set(layout.id, { chatId: chat.id, collapsed: layout.collapsed, layout, conversation: contents })
+      gallery.set(layout.id, { chatId: chat.id, collapsed: layout.collapsed, layout, name, conversation: contents })
     }
-    if (selected && !board.chats[selected]) {
+    if (selected && !board.chats[selected] && draft?.id !== selected) {
       selected = undefined
       selectedView = undefined
-      current.replaceChildren()
+      initialChat()
+    } else if (!selected && Object.keys(board.chats).length) {
+      initialChat()
     }
     selectedView?.update()
     context.scheduleRefresh()
     cards.scheduleLayout()
   }
 
-  form.hidden = !session.prefix
-  toggle.hidden = !(session.prefix || session.shareDiscussion)
-  toggle.addEventListener('click', () => {
-    sidebar.hidden = !sidebar.hidden
-    toggle.setAttribute('aria-expanded', String(!sidebar.hidden))
-    cards.scheduleLayout()
-  })
-  form.addEventListener('submit', async (event) => {
-    event.preventDefault()
-    const title = titleInput.value.trim()
-    if (title && await newChat(title)) titleInput.value = ''
-  })
+  function initialChat() {
+    const first = Object.values(board.chats)[0]
+    if (first) open(first.id, false)
+    else startDraft(false, false)
+  }
+
   if (session.shareDiscussion) {
     setInterval(() => {
       const visible = new Set(Array.from(gallery.values(), ({ chatId }) => chatId))
-      if (selected && !sidebar.hidden) visible.add(selected)
+      if (selected && panel.visible) visible.add(selected)
       for (const id of visible) if (board.chats[id] && !writable(board.chats[id])) refresh(id)
     }, 2500)
   }
+  initialChat()
   update()
   return update
 }

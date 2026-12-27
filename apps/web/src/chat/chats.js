@@ -1,15 +1,8 @@
 import { connectChats } from './connection.js'
+import { chatButton as button, chatDraft, setupChatPanel } from './panel.js'
 import { dictationButton, playbackButton, stopDictation } from './voice.js'
 
 const chatTransfer = 'application/x-mindplane-chat'
-
-function button(label, onClick) {
-  const element = document.createElement('button')
-  element.type = 'button'
-  element.textContent = label
-  element.addEventListener('click', onClick)
-  return element
-}
 
 export function transcript(userLabel = '自分', extract) {
   const list = document.createElement('ol')
@@ -91,7 +84,7 @@ function messageItem(message, saved = true, userLabel = '自分', extract, drawi
   return item
 }
 
-export function composer(provider, send, stop, approve, resumeQueue, steer) {
+export function composer(provider, send, stop, approve, resumeQueue, steer, draft = {}) {
   const box = document.createElement('div')
   box.className = 'chat-input'
   const status = document.createElement('p')
@@ -101,12 +94,16 @@ export function composer(provider, send, stop, approve, resumeQueue, steer) {
   form.className = 'chat-composer'
   const input = document.createElement('textarea')
   input.rows = 2
+  input.value = draft.text ?? ''
+  input.addEventListener('input', () => { draft.text = input.value })
   input.maxLength = 8000
   input.required = true
   input.placeholder = provider.enabled ? 'AI にメッセージを送信' : 'メッセージを記録'
   input.setAttribute('aria-label', input.placeholder)
   const submit = document.createElement('button')
   submit.type = 'submit'
+  submit.className = 'send-message'
+  submit.title = 'Enter で送信 · Shift+Enter で改行'
   submit.textContent = provider.enabled ? '送信' : '記録'
   const cancel = button('中断', async () => {
     if (!running || stopping) return
@@ -127,9 +124,17 @@ export function composer(provider, send, stop, approve, resumeQueue, steer) {
   failure.className = 'chat-error'
   failure.setAttribute('role', 'alert')
   failure.hidden = true
-  form.append(input, submit, cancel)
+  const actions = document.createElement('div')
+  actions.className = 'chat-input-actions'
   const voice = dictationButton(input, failure)
-  if (voice) form.append(voice)
+  if (voice) actions.append(voice)
+  actions.append(cancel, submit)
+  form.append(input, actions)
+  input.addEventListener('keydown', (event) => {
+    if (event.key !== 'Enter' || event.shiftKey || event.isComposing || event.keyCode === 229) return
+    event.preventDefault()
+    if (!submit.disabled && input.value.trim()) form.requestSubmit()
+  })
   const steerButton = button('応答中に追加入力', () => {
     if (running && !steerButton.disabled) sendMessage(running)
   })
@@ -146,7 +151,6 @@ export function composer(provider, send, stop, approve, resumeQueue, steer) {
   let pending = false
   let stopping = false
   let running
-  let unconfirmed
   let visibleApproval
   let queuedCount = 0
   let queueKey
@@ -248,15 +252,16 @@ export function composer(provider, send, stop, approve, resumeQueue, steer) {
   async function sendMessage(turn) {
     const text = input.value.trim()
     if (!text || pending) return
-    if (unconfirmed?.text !== text) unconfirmed = { id: crypto.randomUUID(), text }
+    if (draft.unconfirmed?.text !== text) draft.unconfirmed = { id: crypto.randomUUID(), text }
     pending = true
     setSubmitState()
     failure.hidden = true
     try {
-      if (turn) await steer(turn, unconfirmed.id, text)
-      else await send(unconfirmed.id, text)
+      if (turn) await steer(turn, draft.unconfirmed.id, text)
+      else await send(draft.unconfirmed.id, text)
       if (input.value.trim() === text) input.value = ''
-      unconfirmed = undefined
+      if (draft.text?.trim() === text) draft.text = ''
+      draft.unconfirmed = undefined
     } catch (error) {
       failure.textContent = error instanceof TypeError ? 'サーバーに接続できませんでした' : error.message
       failure.hidden = false
@@ -270,17 +275,14 @@ export function composer(provider, send, stop, approve, resumeQueue, steer) {
 }
 
 export function setupChats(chats, views, cards, context, changed, flush, provider, extract, lifecycle) {
-  const sidebar = document.querySelector('#chat-panel')
-  const toggle = document.querySelector('#toggle-chats')
-  const list = document.querySelector('#chat-list')
-  const current = document.querySelector('#current-chat')
-  const newForm = document.querySelector('#new-chat-form')
-  const newTitle = document.querySelector('#new-chat-title')
   const surface = document.querySelector('#surface')
   const mounted = new Map()
   const runs = new Map()
   let selected
   let sidebarView
+  let draft
+  const panel = setupChatPanel(cards, context, { create: () => startDraft(true) })
+  const { current } = panel
 
   const connection = connectChats(
     (id) => Object.hasOwn(chats, id),
@@ -298,54 +300,46 @@ export function setupChats(chats, views, cards, context, changed, flush, provide
     }, '', lifecycle,
   )
 
-  function showSidebar(open) {
-    sidebar.hidden = !open
-    toggle.setAttribute('aria-expanded', String(open))
-    cards.scheduleLayout()
-  }
-
   function renderList() {
-    list.replaceChildren()
-    for (const chat of Object.values(chats)) {
-      const row = document.createElement('li')
+    panel.renderHistory(chats, selected, open, (row, chat) => {
       row.draggable = true
       row.addEventListener('dragstart', (event) => {
         event.dataTransfer.effectAllowed = 'copy'
         event.dataTransfer.setData(chatTransfer, chat.id)
       })
-      const show = button(chat.title, () => open(chat.id))
-      show.className = 'chat-link'
-      if (selected === chat.id) show.setAttribute('aria-current', 'true')
-      const place = button('配置', () => addView(chat.id, cards.centered(305, 195)))
-      place.setAttribute('aria-label', `「${chat.title}」をキャンバスに配置`)
-      row.append(show, place)
-      list.append(row)
-    }
+    })
   }
 
-  function addChat(title, source) {
-    const id = `chat:${crypto.randomUUID()}`
-    const chat = { id, title, messages: [] }
-    if (source) {
-      chat.sourceChatId = source.id
-      chat.messages = structuredClone(source.messages)
-      chat.references = structuredClone(source.references ?? []).map((ref) => ({
-        ...ref, id: `context:${crypto.randomUUID()}`,
-      }))
-    }
-    chats[id] = chat
+  function saveChat(chat) {
+    if (chats[chat.id]) return
+    chats[chat.id] = chat
+    if (draft === chat) draft = undefined
     changed()
-    open(id)
+    renderList()
   }
 
-  function conversation(chat) {
+  function forkChat(source) {
+    const chat = chatDraft()
+    chat.title = `${source.title.slice(0, 110)} のフォーク`
+    delete chat.autoTitle
+    chat.sourceChatId = source.id
+    chat.messages = structuredClone(source.messages)
+    chat.references = structuredClone(source.references ?? []).map((ref) => ({
+      ...ref, id: `context:${crypto.randomUUID()}`,
+    }))
+    saveChat(chat)
+    open(chat.id, true, true)
+  }
+
+  function conversation(chat, draftInput) {
     const history = transcript(chat.guestOwner ? 'ゲスト' : '自分', extract)
     const input = chat.guestOwner ? null : composer(provider, async (id, text) => {
+      saveChat(chat)
       if (!await flush()) throw new Error('メッセージ送信前にボードを保存できませんでした')
       await connection.submit(chat.id, id, text)
     }, (id) => connection.cancel(chat.id, id), (turn, request, option) => connection.approve(chat.id, turn, request, option),
     () => connection.resumeQueue(chat.id),
-    (turn, id, text) => connection.steer(chat.id, turn, id, text))
+    (turn, id, text) => connection.steer(chat.id, turn, id, text), draftInput)
 
     function update() {
       const state = runs.get(chat.id)
@@ -356,26 +350,50 @@ export function setupChats(chats, views, cards, context, changed, flush, provide
     return { history: history.list, input: input?.box, update }
   }
 
-  function open(id, reveal = true) {
+  function open(id, reveal = true, focus = false) {
+    const chat = chats[id] ?? (draft?.id === id ? draft : undefined)
+    if (!chat) return
     stopDictation()
+    panel.notify()
     selected = id
-    if (reveal) showSidebar(true)
+    if (reveal) panel.show(true)
     renderList()
-    const chat = chats[id]
-    const heading = document.createElement('h2')
-    heading.textContent = chat.title
-    const fork = button('フォーク', () => addChat(`${chat.title.slice(0, 110)} のフォーク`, chat))
+    const heading = document.createElement('h3')
     const controls = document.createElement('div')
     controls.className = 'chat-controls'
-    controls.append(fork)
-    const view = conversation(chat)
+    const fork = button('会話を分岐', () => forkChat(chat))
+    const place = button('キャンバスに配置', () => {
+      saveChat(chat)
+      addView(chat.id, cards.centered(305, 195))
+      sidebarView()
+    })
+    controls.append(fork, place)
+    const view = conversation(chat, panel.draft(id))
     current.replaceChildren(heading, controls)
-    if (!chat.guestOwner) current.append(context.panel(chat, { focusQuestion: () => view.input?.querySelector('textarea')?.focus() }))
+    if (!chat.guestOwner) current.append(context.panel(chat, {
+      onChange: () => {
+        if (chats[id]) changed()
+        else saveChat(chat)
+        sidebarView?.()
+      },
+      focusQuestion: () => view.input?.querySelector('textarea')?.focus(),
+    }))
     else context.stopLasso()
     current.append(view.history)
     if (view.input) current.append(view.input)
-    sidebarView = view.update
-    connection.refresh(id)
+    sidebarView = () => {
+      if (heading.textContent !== chat.title) heading.textContent = heading.title = chat.title
+      fork.hidden = !chat.messages.length
+      view.update()
+    }
+    sidebarView()
+    if (chats[id]) connection.refresh(id)
+    if (focus) view.input?.querySelector('textarea')?.focus()
+  }
+
+  function startDraft(focus = false, reveal = true) {
+    draft ??= chatDraft()
+    open(draft.id, reveal, focus)
   }
 
   function mount(view) {
@@ -410,6 +428,7 @@ export function setupChats(chats, views, cards, context, changed, flush, provide
     card.append(header, body)
 
     function refreshCard() {
+      handle.textContent = chat.title
       collapse.textContent = view.collapsed ? '展開' : '折りたたむ'
       collapse.setAttribute('aria-expanded', String(!view.collapsed))
       body.hidden = view.collapsed
@@ -433,14 +452,6 @@ export function setupChats(chats, views, cards, context, changed, flush, provide
     changed()
   }
 
-  newForm.addEventListener('submit', (event) => {
-    event.preventDefault()
-    const title = newTitle.value.trim()
-    if (!title) return
-    addChat(title)
-    newTitle.value = ''
-  })
-  toggle.addEventListener('click', () => showSidebar(sidebar.hidden))
   surface.addEventListener('dragover', (event) => {
     if (!event.dataTransfer.types.includes(chatTransfer)) return
     event.preventDefault()
@@ -457,7 +468,7 @@ export function setupChats(chats, views, cards, context, changed, flush, provide
   for (const view of Object.values(views)) mount(view)
   const first = Object.values(chats)[0]
   if (first) open(first.id, false)
-  renderList()
+  else startDraft(false, false)
 
   return () => {
     for (const id of mounted.keys()) {
@@ -471,10 +482,8 @@ export function setupChats(chats, views, cards, context, changed, flush, provide
       else if (chats[view.chatId]) mount(view)
     }
     renderList()
-    if (selected && !chats[selected]) {
-      selected = undefined
-      sidebarView = undefined
-      current.replaceChildren()
+    if (!chats[selected] && draft?.id !== selected) {
+      startDraft(false, false)
     } else {
       sidebarView?.()
     }

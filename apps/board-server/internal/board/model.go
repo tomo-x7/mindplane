@@ -70,6 +70,7 @@ type chatView struct {
 type boardChat struct {
 	ID         string             `json:"id"`
 	Title      string             `json:"title"`
+	AutoTitle  bool               `json:"autoTitle,omitempty"`
 	Messages   []Message          `json:"messages"`
 	SourceChat string             `json:"sourceChatId,omitempty"`
 	References []contextReference `json:"references,omitempty"`
