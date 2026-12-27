@@ -70,6 +70,18 @@ func New(store *board.Store, share *guestshare.Share, ice []webrtc.ICEServer) *H
 		share: share, handler: share.GuestHandler(), ice: ice, peers: make(map[*link]struct{}), done: make(chan struct{})}
 }
 
+func (hub *Hub) iceServers() []webrtc.ICEServer {
+	hub.mu.Lock()
+	defer hub.mu.Unlock()
+	return append([]webrtc.ICEServer{}, hub.ice...)
+}
+
+func (hub *Hub) setICE(ice []webrtc.ICEServer) {
+	hub.mu.Lock()
+	defer hub.mu.Unlock()
+	hub.ice = ice
+}
+
 func (hub *Hub) Close() {
 	hub.mu.Lock()
 	select {
@@ -99,10 +111,7 @@ func (hub *Hub) info(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "guest session required", http.StatusUnauthorized)
 		return
 	}
-	ice := hub.ice
-	if ice == nil {
-		ice = []webrtc.ICEServer{}
-	}
+	ice := hub.iceServers()
 	writeJSON(w, struct {
 		Servers []webrtc.ICEServer `json:"iceServers"`
 	}{ice})
@@ -137,14 +146,14 @@ func writeJSON(w http.ResponseWriter, value any) {
 }
 
 func (hub *Hub) Accept(ctx context.Context, guest guestshare.PeerGuest, offer webrtc.SessionDescription) (*webrtc.SessionDescription, error) {
-	return hub.accept(ctx, guest, "", offer)
+	return hub.accept(ctx, guest, "", offer, hub.iceServers())
 }
 
 func (hub *Hub) AcceptRelay(ctx context.Context, invitation string, offer webrtc.SessionDescription) (*webrtc.SessionDescription, error) {
-	return hub.accept(ctx, guestshare.PeerGuest{}, invitation, offer)
+	return hub.accept(ctx, guestshare.PeerGuest{}, invitation, offer, hub.iceServers())
 }
 
-func (hub *Hub) accept(ctx context.Context, guest guestshare.PeerGuest, invitation string, offer webrtc.SessionDescription) (*webrtc.SessionDescription, error) {
+func (hub *Hub) accept(ctx context.Context, guest guestshare.PeerGuest, invitation string, offer webrtc.SessionDescription, ice []webrtc.ICEServer) (*webrtc.SessionDescription, error) {
 	hub.mu.Lock()
 	select {
 	case <-hub.done:
@@ -156,7 +165,7 @@ func (hub *Hub) accept(ctx context.Context, guest guestshare.PeerGuest, invitati
 		hub.mu.Unlock()
 		return nil, errors.New("peer limit reached")
 	}
-	conn, err := hub.api.NewPeerConnection(webrtc.Configuration{ICEServers: hub.ice})
+	conn, err := hub.api.NewPeerConnection(webrtc.Configuration{ICEServers: ice})
 	if err != nil {
 		hub.mu.Unlock()
 		return nil, err

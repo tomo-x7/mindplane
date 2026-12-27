@@ -241,6 +241,22 @@
       </header>
       <p id="diagnostics-board"></p>
       <p id="diagnostics-network"></p>
+      <details id="ice-settings" hidden>
+        <summary>STUN・TURN 設定</summary>
+        <form id="ice-form">
+          <label for="ice-stun">STUN URL（1 行に 1 件）</label>
+          <textarea id="ice-stun" name="stun" rows="2" spellcheck="false"></textarea>
+          <label for="ice-turn">TURN URL（1 行に 1 件）</label>
+          <textarea id="ice-turn" name="turn" rows="2" spellcheck="false"></textarea>
+          <label for="ice-username">TURN ユーザー名</label>
+          <input id="ice-username" name="username" autocomplete="off" maxlength="256">
+          <label for="ice-credential">TURN パスワード</label>
+          <input id="ice-credential" name="credential" type="password" autocomplete="new-password" maxlength="512">
+          <p id="ice-password-status"></p>
+          <button type="submit" disabled>接続設定を保存</button>
+          <p role="status"></p>
+        </form>
+      </details>
       <a id="download-recovery" href="/api/board/backup" download hidden>直前の保存版をダウンロード</a>
       <button id="restore-recovery" type="button" hidden>直前の保存版を復元</button>
       <form id="import-board-form">

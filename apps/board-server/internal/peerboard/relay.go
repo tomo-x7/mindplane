@@ -53,16 +53,13 @@ func secureURL(address string) bool {
 
 func (relay *Relay) Invite(ctx context.Context, room string) (guestshare.RelayInvitation, func(), error) {
 	hostToken, joinToken := rand.Text()+rand.Text(), rand.Text()+rand.Text()
-	ice := relay.hub.ice
-	if ice == nil {
-		ice = []webrtc.ICEServer{}
-	}
+	ice := relay.hub.iceServers()
 	params := map[string]any{"hostToken": hostToken, "joinToken": joinToken, "iceServers": ice}
 	if _, err := relay.request(ctx, http.MethodPost, room, "", relay.secret, params); err != nil {
 		return guestshare.RelayInvitation{}, nil, err
 	}
 	life, cancel := context.WithTimeout(context.Background(), 135*time.Minute)
-	go relay.answer(life, room, hostToken)
+	go relay.answer(life, room, hostToken, ice)
 	cleanup := func() {
 		cancel()
 		ctx, stop := context.WithTimeout(context.Background(), 4*time.Second)
@@ -72,7 +69,7 @@ func (relay *Relay) Invite(ctx context.Context, room string) (guestshare.RelayIn
 	return guestshare.RelayInvitation{URL: relay.url, GuestWeb: relay.web, Room: room, Token: joinToken}, cleanup, nil
 }
 
-func (relay *Relay) answer(ctx context.Context, room, token string) {
+func (relay *Relay) answer(ctx context.Context, room, token string, ice []webrtc.ICEServer) {
 	ticker := time.NewTicker(1500 * time.Millisecond)
 	defer ticker.Stop()
 	var latest string
@@ -102,7 +99,7 @@ func (relay *Relay) answer(ctx context.Context, room, token string) {
 		latest = offer.Attempt
 		ticker.Reset(4 * time.Second)
 		negotiation, cancel := context.WithTimeout(ctx, 8*time.Second)
-		answer, err := relay.hub.AcceptRelay(negotiation, room, offer.SessionDescription)
+		answer, err := relay.hub.accept(negotiation, guestshare.PeerGuest{}, room, offer.SessionDescription, ice)
 		cancel()
 		if err != nil {
 			log.Printf("Peer signaling negotiation: %v", err)

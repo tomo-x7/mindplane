@@ -11,6 +11,7 @@
 `-webrtc` を指定すると、到達できるボードの HTTPS 経路で接続を確立し、ボードを DataChannel で読み書きします。接続できないブラウザでは直接 HTTPS に戻ります。
 
 `-stun` で STUN URL を指定できます。TURN を使う場合は `-turn`、`-turn-user` と環境変数 `MINDPLANE_TURN_CREDENTIAL` を設定してください。TURN の接続情報は対象のゲストに渡ります。
+WebRTC が有効なホストは、Web の「運用状況」からも STUN・TURN 設定を変更できます。設定はホストに保存され、新規接続に適用されます。外部シグナリングで発行済みの招待は発行時の接続設定を使用します。
 
 ホストの HTTP ポートを公開しない場合は、シグナリングとゲスト Web UI を配信する Cloudflare Worker を用意します。一つの Worker に両方をデプロイでき、ホストの起動時に同じ URL を指定できます。[Cloudflare の配信設定](../services/signaling/README.md)
 

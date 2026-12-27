@@ -13,11 +13,8 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
-	"strings"
 	"syscall"
 	"time"
-
-	"github.com/pion/webrtc/v4"
 
 	"github.com/tomo-x7/mindplane/apps/board-server/internal/agent"
 	"github.com/tomo-x7/mindplane/apps/board-server/internal/board"
@@ -186,33 +183,19 @@ func Run(args []string) error {
 	routes.Handle("/api/guest/", share.GuestHandler())
 	var peers *peerboard.Hub
 	if *peerEnabled || *signaling != "" {
-		var ice []webrtc.ICEServer
-		for _, address := range strings.Split(*stun, ",") {
-			if address = strings.TrimSpace(address); address != "" {
-				if !strings.HasPrefix(address, "stun:") && !strings.HasPrefix(address, "stuns:") {
-					return errors.New("STUN URLs must use stun: or stuns:")
-				}
-				ice = append(ice, webrtc.ICEServer{URLs: []string{address}})
-			}
-		}
-		if *turn != "" {
-			credential := os.Getenv("MINDPLANE_TURN_CREDENTIAL")
-			if *turnUser == "" || credential == "" {
-				return errors.New("TURN requires -turn-user and MINDPLANE_TURN_CREDENTIAL")
-			}
-			var servers []string
-			for _, address := range strings.Split(*turn, ",") {
-				address = strings.TrimSpace(address)
-				if !strings.HasPrefix(address, "turn:") && !strings.HasPrefix(address, "turns:") {
-					return errors.New("TURN URLs must use turn: or turns:")
-				}
-				servers = append(servers, address)
-			}
-			ice = append(ice, webrtc.ICEServer{URLs: servers, Username: *turnUser, Credential: credential})
+		network, ice, err := peerboard.OpenICESettings(filepath.Join(filepath.Dir(*boardPath), "network.json"), peerboard.ICEOptions{
+			STUN:       peerboard.ParseICEServerList(*stun),
+			TURN:       peerboard.ParseICEServerList(*turn),
+			Username:   *turnUser,
+			Credential: os.Getenv("MINDPLANE_TURN_CREDENTIAL"),
+		})
+		if err != nil {
+			return err
 		}
 		peers = peerboard.New(store, share, ice)
 		defer peers.Close()
 		peers.Register(routes)
+		network.RegisterOwner(mux, peers)
 		if *signaling != "" {
 			relay, err := peerboard.NewRelay(peers, *signaling, *guestWeb, os.Getenv("MINDPLANE_SIGNAL_CREATE_TOKEN"))
 			if err != nil {

@@ -18,6 +18,12 @@ export function setupDiagnostics(flush, currentRevision) {
   let restoring = false
   const history = dialog.querySelector('#diagnostics-ai')
   const error = dialog.querySelector('[role="alert"]')
+  const iceSettings = dialog.querySelector('#ice-settings')
+  const iceForm = iceSettings.querySelector('form')
+  const iceFields = iceForm.elements
+  const iceButton = iceForm.querySelector('button')
+  const iceStatus = iceForm.querySelector('[role="status"]')
+  const icePasswordStatus = iceForm.querySelector('#ice-password-status')
   const formatter = new Intl.DateTimeFormat('ja-JP', { dateStyle: 'short', timeStyle: 'medium' })
   open.hidden = false
   dialog.querySelector('[data-close]').addEventListener('click', () => dialog.close())
@@ -29,6 +35,8 @@ export function setupDiagnostics(flush, currentRevision) {
       const { storage, ai, webrtc, relay } = await response.json()
       board.textContent = `ボードのリビジョン ${storage.revision} · AI 実行中 ${ai.running} 件`
       network.textContent = relay ? 'WebRTC と外部シグナリングが有効' : webrtc ? 'WebRTC が有効' : '直接接続が有効'
+      iceSettings.hidden = !webrtc
+      if (webrtc && iceSettings.open) await refreshICE()
       backup.hidden = restoreBackup.hidden = !storage.hasBackup
       const rows = (ai.events ?? []).map((event) => {
         const line = document.createElement('li')
@@ -48,6 +56,52 @@ export function setupDiagnostics(flush, currentRevision) {
       error.hidden = false
     }
   }
+
+  async function refreshICE() {
+    iceButton.disabled = true
+    try {
+      const response = await fetch('/api/network/ice', { cache: 'no-store' })
+      if (!response.ok) throw new Error('接続設定を取得できませんでした')
+      const config = await response.json()
+      iceFields.stun.value = (config.stun ?? []).join('\n')
+      iceFields.turn.value = (config.turn ?? []).join('\n')
+      iceFields.username.value = config.username
+      iceFields.credential.value = ''
+      icePasswordStatus.textContent = config.hasCredential ? '空欄で保存すると設定済みのパスワードを引き継ぎます。' : ''
+      iceStatus.textContent = ''
+      iceButton.disabled = false
+    } catch (failure) {
+      iceStatus.textContent = failure.message
+    }
+  }
+
+  iceSettings.addEventListener('toggle', () => {
+    if (iceSettings.open) refreshICE()
+  })
+  iceForm.addEventListener('submit', async (event) => {
+    event.preventDefault()
+    if (iceButton.disabled) return
+    iceButton.disabled = true
+    iceStatus.textContent = ''
+    const urls = (field) => field.value.split(/[\n,]/).map((url) => url.trim()).filter(Boolean)
+    try {
+      const response = await fetch('/api/network/ice', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          stun: urls(iceFields.stun), turn: urls(iceFields.turn),
+          username: iceFields.username.value, credential: iceFields.credential.value,
+        }),
+      })
+      if (response.status === 400) throw new Error('STUN・TURN URL と TURN の認証情報を確認してください。URL は合計 8 件までです')
+      if (!response.ok) throw new Error('接続設定を保存できませんでした')
+      await refreshICE()
+      if (!iceButton.disabled) iceStatus.textContent = '保存しました。新しい招待と接続に適用されます。'
+    } catch (failure) {
+      iceButton.disabled = false
+      iceStatus.textContent = failure.message
+    }
+  })
 
   async function replaceBoard(file) {
     if (restoring) return
