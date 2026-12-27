@@ -79,13 +79,13 @@ func openBoardRuntime(path, legacy, scope string, params boardOptions, provider 
 			app.close(context.Background())
 		}
 	}()
-	var grant func() (agent.MCPConnection, func(), error)
+	var grant chatrun.BoardToolGrant
 	if params.tools {
 		app.tools, err = boardtools.Open(store, params.writes)
 		if err != nil {
 			return nil, err
 		}
-		grant = app.tools.Grant
+		grant = app.tools.GrantObserved
 		app.tools.Register(app.owner)
 	}
 	app.chats = chatrun.NewWithLimit(store, provider, grant, params.aiLimit)

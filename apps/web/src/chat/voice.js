@@ -1,5 +1,6 @@
 let listening
 let speaking
+let paintNarration = () => {}
 
 const Recognition = window.SpeechRecognition ?? window.webkitSpeechRecognition
 
@@ -10,6 +11,8 @@ export function stopDictation() {
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) stopDictation()
 })
+
+window.addEventListener('pagehide', () => stopPlayback())
 
 export function dictationButton(input, notice) {
   if (!Recognition) return null
@@ -62,7 +65,41 @@ export function dictationButton(input, notice) {
   return button
 }
 
-export function playbackButton(text) {
+export function setNarrationRenderer(render) {
+  paintNarration = render
+}
+
+export function stopPlayback() {
+  const playback = speaking
+  if (!playback) return
+  speaking = undefined
+  clearInterval(playback.refresh)
+  playback.button.textContent = '読み上げ'
+  paintNarration([])
+  speechSynthesis.cancel()
+}
+
+function narrationParts(text, cues) {
+  const sentenceStarts = [0]
+  for (const part of text.matchAll(/[。！？\n]+[ \t]*|[.!?](?:\s+|$)/gu)) {
+    const start = part.index + part[0].length
+    if (start < text.length) sentenceStarts.push(start)
+  }
+  const strokes = new Map([[0, []]])
+  for (const cue of cues) {
+    const start = sentenceStarts.findLast((position) => position <= cue.offset) ?? 0
+    const group = strokes.get(start) ?? []
+    group.push({ points: cue.points, opacity: 1 })
+    strokes.set(start, group)
+  }
+  const indexes = [...strokes.keys()].sort((left, right) => left - right)
+  return indexes.map((index, i) => ({
+    text: text.slice(index, indexes[i + 1]),
+    strokes: strokes.get(index),
+  })).filter((part) => part.text.trim())
+}
+
+export function playbackButton(text, drawingCues = () => []) {
   if (!window.speechSynthesis || !window.SpeechSynthesisUtterance) return null
   const button = document.createElement('button')
   button.type = 'button'
@@ -71,27 +108,42 @@ export function playbackButton(text) {
 
   button.addEventListener('click', () => {
     if (speaking?.button === button) {
-      speechSynthesis.cancel()
-      button.textContent = '読み上げ'
-      speaking = undefined
+      stopPlayback()
       return
     }
-    if (speaking) {
-      speaking.button.textContent = '読み上げ'
-      speechSynthesis.cancel()
-    }
-    const phrase = new SpeechSynthesisUtterance(text)
-    phrase.lang = /[\p{Script=Hiragana}\p{Script=Katakana}]/u.test(text) ? 'ja-JP' : 'en'
-    const play = { button, phrase }
+    stopPlayback()
+    const parts = narrationParts(text, drawingCues())
+    if (!parts.length) return
+    const lang = /[\p{Script=Hiragana}\p{Script=Katakana}]/u.test(text) ? 'ja-JP' : 'en'
+    const play = { button, phrase: undefined, refresh: undefined }
     speaking = play
-    const reset = () => {
+    function speakPart(index) {
       if (speaking !== play) return
-      button.textContent = '読み上げ'
-      speaking = undefined
+      clearInterval(play.refresh)
+      paintNarration([])
+      const part = parts[index]
+      if (!part) {
+        stopPlayback()
+        return
+      }
+      const phrase = new SpeechSynthesisUtterance(part.text)
+      play.phrase = phrase
+      phrase.lang = lang
+      phrase.onstart = () => {
+        if (speaking !== play || play.phrase !== phrase || !part.strokes.length) return
+        paintNarration(part.strokes)
+        play.refresh = setInterval(() => paintNarration(part.strokes), 1400)
+      }
+      phrase.onend = () => {
+        if (play.phrase === phrase) speakPart(index + 1)
+      }
+      phrase.onerror = () => {
+        if (speaking === play && play.phrase === phrase) stopPlayback()
+      }
+      speechSynthesis.speak(phrase)
     }
-    phrase.onend = phrase.onerror = reset
     button.textContent = '停止'
-    speechSynthesis.speak(phrase)
+    speakPart(0)
   })
   return button
 }

@@ -175,7 +175,7 @@ export function setupGuestChats(board, cards, context, session, provider, flush,
     (turn, id, text) => connection.steer(chat.id, turn, id, text)) : null
     function update() {
       const state = runs.get(chat.id)
-      history.update(chat.messages, state?.turn?.partial)
+      history.update(chat.messages, state?.turn?.partial, state?.narrations)
       input?.update(state?.turn, state?.queued, state?.queuePaused)
     }
     update()

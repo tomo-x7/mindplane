@@ -34,6 +34,11 @@ type MCPConnection struct {
 	Token string
 }
 
+type BoardPoint struct {
+	X float64 `json:"x"`
+	Y float64 `json:"y"`
+}
+
 type config struct {
 	Type    string   `json:"type"`
 	Command string   `json:"command"`

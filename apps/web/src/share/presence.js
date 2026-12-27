@@ -27,12 +27,12 @@ export function setupPresence(editor, guest, boardEpoch, layoutCards) {
   const tab = guest ? undefined : crypto.randomUUID()
   const cursors = new Map()
   let pointer, viewerStroke, drawing
-  let remoteStrokes = [], aiStrokes = []
+  let remoteStrokes = [], aiStrokes = [], spokenStrokes = []
   let timer, expiry
   let disabled = false
 
   function drawStrokes() {
-    editor.setRemoteScribbles([...aiStrokes, ...remoteStrokes, ...(viewerStroke ? [viewerStroke] : [])])
+    editor.setRemoteScribbles([...aiStrokes, ...remoteStrokes, ...spokenStrokes, ...(viewerStroke ? [viewerStroke] : [])])
     layoutCards()
   }
 
@@ -188,6 +188,10 @@ export function setupPresence(editor, guest, boardEpoch, layoutCards) {
     stop,
     setAIStrokes(strokes) {
       aiStrokes = strokes ?? []
+      drawStrokes()
+    },
+    setNarrationStrokes(strokes) {
+      spokenStrokes = strokes
       drawStrokes()
     },
   }

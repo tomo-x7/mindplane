@@ -20,6 +20,7 @@ import { nativeGuestSession, setupJoinAI, watchNativeGuest } from './share/join-
 import { setupPresence } from './share/presence.js'
 import { boardPath } from './board/path.js'
 import { setupBoards } from './owner/boards.js'
+import { setNarrationRenderer, stopPlayback } from './chat/voice.js'
 
 const status = document.querySelector('#status')
 const retry = document.querySelector('#retry')
@@ -87,6 +88,7 @@ async function openBoard(guest) {
 
   function boardReplaced() {
     conflict = true
+    stopPlayback()
     presence.stop()
     clearTimeout(timer)
     editor.setReadonly(true)
@@ -233,6 +235,7 @@ async function openBoard(guest) {
   store.listen(changed, { source: 'user' })
   const cards = canvasCards(editor, document.querySelector('#cards'))
   const presence = setupPresence(editor, guest, boardEpoch, cards.scheduleLayout)
+  setNarrationRenderer(presence.setNarrationStrokes)
   const { sync: syncCharts, fromAnswer } = setupCharts(initial.objects, cards, changed, viewer)
   const syncFrames = setupFrames(initial.objects, cards, changed, viewer)
   const syncAttachments = setupAttachments({
@@ -282,6 +285,7 @@ async function openBoard(guest) {
     }
     if (guest.prefix) {
       watchNativeGuest(guest, (incoming) => receiveRevision(incoming, 'guest'), () => {
+        stopPlayback()
         presence.stop()
         editor.setReadonly(true)
         showStatus('ゲスト参加が終了しました', 'error', () => location.assign('/'))
@@ -294,6 +298,7 @@ async function openBoard(guest) {
       guest.peer.subscribe((revision) => receiveRevision(revision, 'guest'))
       guest.peer.onClose(() => {
         if (guest.relay) {
+          stopPlayback()
           presence.stop()
           editor.setReadonly(true)
           showStatus('ゲスト接続が切れました', 'error', () => location.reload())

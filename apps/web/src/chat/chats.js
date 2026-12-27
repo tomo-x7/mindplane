@@ -16,10 +16,12 @@ export function transcript(userLabel = '自分', extract) {
   list.className = 'transcript'
   list.setAttribute('aria-label', '会話履歴')
   let previous = []
+  let narration = new Map()
   const draft = messageItem({ role: 'assistant', text: '' }, false)
   draft.classList.add('streaming-message')
 
-  function update(messages, partial) {
+  function update(messages, partial, drawings = []) {
+    narration = new Map(drawings.map(({ index, cues }) => [index, cues]))
     const pinned = list.scrollHeight - list.clientHeight - list.scrollTop < 55
     if (messages.length < previous.length || (
       previous.length > 0 && previous.at(-1).text !== messages[previous.length - 1]?.text
@@ -27,8 +29,9 @@ export function transcript(userLabel = '自分', extract) {
       list.replaceChildren()
       previous = []
     }
-    for (const message of messages.slice(previous.length)) {
-      list.insertBefore(messageItem(message, true, userLabel, extract), draft.parentNode === list ? draft : null)
+    for (let index = previous.length; index < messages.length; index++) {
+      const item = messageItem(messages[index], true, userLabel, extract, () => narration.get(index) ?? [])
+      list.insertBefore(item, draft.parentNode === list ? draft : null)
     }
     previous = messages
     if (partial) {
@@ -61,7 +64,7 @@ function mermaidBlocks(answer) {
   return diagrams
 }
 
-function messageItem(message, saved = true, userLabel = '自分', extract) {
+function messageItem(message, saved = true, userLabel = '自分', extract, drawingCues) {
   const item = document.createElement('li')
   item.dataset.role = message.role
   const author = document.createElement('span')
@@ -73,7 +76,7 @@ function messageItem(message, saved = true, userLabel = '自分', extract) {
   if (saved && message.role === 'assistant') {
     const actions = document.createElement('div')
     actions.className = 'answer-actions'
-    const play = playbackButton(message.text)
+    const play = playbackButton(message.text, drawingCues)
     if (play) actions.append(play)
     if (extract && message.text.trim()) {
       actions.append(button('回答を配置', () => extract.text(message.text)))
@@ -346,7 +349,7 @@ export function setupChats(chats, views, cards, context, changed, flush, provide
 
     function update() {
       const state = runs.get(chat.id)
-      history.update(chat.messages, state?.turn?.partial)
+      history.update(chat.messages, state?.turn?.partial, state?.narrations)
       input?.update(state?.turn, state?.queued, state?.queuePaused)
     }
     update()

@@ -87,7 +87,7 @@ func (service *Service) join(w http.ResponseWriter, r *http.Request) {
 	}
 	id := rand.Text()
 	var tools *boardtools.Host
-	var grant func() (agent.MCPConnection, func(), error)
+	var grant chatrun.BoardToolGrant
 	if service.tools {
 		tools, err = boardtools.OpenGuest(remote, service.writable)
 		if err != nil {
@@ -96,7 +96,7 @@ func (service *Service) join(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "guest board tools could not start", http.StatusInternalServerError)
 			return
 		}
-		grant = tools.Grant
+		grant = tools.GrantObserved
 	}
 	lifetime, done := context.WithDeadline(context.Background(), remote.info.Expires)
 	active := &session{remote: remote, chats: chatrun.New(remote, provider, grant), cancel: done, tools: tools}

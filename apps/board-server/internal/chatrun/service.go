@@ -39,6 +39,7 @@ type liveTurn struct {
 	pendingSteer  *steeringSubmission
 	steerRequests map[string]*steeringSubmission
 	session       *sessionRun
+	drawings      []drawingCue
 }
 
 type pendingApproval struct {
@@ -61,6 +62,7 @@ type chatState struct {
 	Sequence    uint64          `json:"sequence"`
 	Queued      []queuedTurn    `json:"queued,omitempty"`
 	QueuePaused bool            `json:"queuePaused,omitempty"`
+	Narrations  []narration     `json:"narrations,omitempty"`
 }
 
 type queuedTurn struct {
@@ -79,23 +81,26 @@ type Transcript interface {
 type Service struct {
 	board    Transcript
 	provider agent.Provider
-	grant    func() (agent.MCPConnection, func(), error)
+	grant    BoardToolGrant
 	limit    *RunLimit
 	native   nativeSessions
 
-	mu       sync.Mutex
-	running  map[string]*liveTurn
-	failed   map[string]turnState
-	queues   map[string][]queuedTurn
-	queued   int
-	watchers map[chan string]struct{}
-	sequence uint64
-	recent   []RunEvent
-	done     chan struct{}
-	tasks    sync.WaitGroup
+	mu         sync.Mutex
+	running    map[string]*liveTurn
+	failed     map[string]turnState
+	queues     map[string][]queuedTurn
+	queued     int
+	watchers   map[chan string]struct{}
+	sequence   uint64
+	recent     []RunEvent
+	narrations []narration
+	done       chan struct{}
+	tasks      sync.WaitGroup
 }
 
 type RunLimit struct{ slots chan struct{} }
+
+type BoardToolGrant func(observe func([]agent.BoardPoint)) (agent.MCPConnection, func(), error)
 
 func NewRunLimit() *RunLimit { return &RunLimit{slots: make(chan struct{}, maxActive)} }
 
@@ -110,11 +115,11 @@ func (limit *RunLimit) acquire() bool {
 
 func (limit *RunLimit) release() { <-limit.slots }
 
-func New(store Transcript, provider agent.Provider, grant func() (agent.MCPConnection, func(), error)) *Service {
+func New(store Transcript, provider agent.Provider, grant BoardToolGrant) *Service {
 	return NewWithLimit(store, provider, grant, NewRunLimit())
 }
 
-func NewWithLimit(store Transcript, provider agent.Provider, grant func() (agent.MCPConnection, func(), error), limit *RunLimit) *Service {
+func NewWithLimit(store Transcript, provider agent.Provider, grant BoardToolGrant, limit *RunLimit) *Service {
 	return &Service{
 		board: store, provider: provider, grant: grant, limit: limit, native: newNativeSessions(), running: make(map[string]*liveTurn),
 		failed: make(map[string]turnState), watchers: make(map[chan string]struct{}), done: make(chan struct{}),
@@ -152,6 +157,11 @@ func (service *Service) stateLocked(id string) (chatState, error) {
 		return chatState{}, err
 	}
 	state := chatState{Messages: saved.Messages, Sequence: service.sequence}
+	for _, item := range service.narrations {
+		if item.chat == id {
+			state.Narrations = append(state.Narrations, item)
+		}
+	}
 	state.Queued = slices.Clone(service.queues[id])
 	state.QueuePaused = len(state.Queued) > 0 && service.running[id] == nil
 	switch {
@@ -281,7 +291,9 @@ func (service *Service) run(ctx context.Context, chatID string, entry *liveTurn,
 	defer entry.cancel()
 	var tools *agent.MCPConnection
 	if service.grant != nil {
-		connection, revoke, err := service.grant()
+		connection, revoke, err := service.grant(func(points []agent.BoardPoint) {
+			service.recordDrawing(ctx, chatID, entry, points)
+		})
 		if err != nil {
 			service.mu.Lock()
 			log.Printf("AI board tools: %v", err)
@@ -347,6 +359,9 @@ func (service *Service) run(ctx context.Context, chatID string, entry *liveTurn,
 	}
 	saveErr := service.board.FinishTurn(chatID, entry.id, status, answer)
 	service.finishNativeLocked(chatID, entry.session, status == board.TurnComplete && saveErr == nil)
+	if status == board.TurnComplete && saveErr == nil {
+		service.saveNarrationLocked(chatID, entry)
+	}
 	if err := saveErr; err != nil {
 		log.Printf("save AI result: %v", err)
 		if errors.Is(err, board.ErrBoardTooLarge) {

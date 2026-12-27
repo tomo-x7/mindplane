@@ -23,18 +23,16 @@ import (
 
 const pointerLifetime = 3 * time.Second
 
-type point struct {
-	X float64 `json:"x"`
-	Y float64 `json:"y"`
-}
+type point = agent.BoardPoint
 
 type stroke struct {
 	Points []point `json:"points"`
 }
 
 type lease struct {
-	live    bool
-	lastInk time.Time
+	live           bool
+	lastInk        time.Time
+	observePointer func([]agent.BoardPoint)
 }
 
 type leaseKey struct{}
@@ -120,12 +118,16 @@ func (host *Host) Close() error {
 }
 
 func (host *Host) Grant() (agent.MCPConnection, func(), error) {
+	return host.GrantObserved(nil)
+}
+
+func (host *Host) GrantObserved(observe func([]agent.BoardPoint)) (agent.MCPConnection, func(), error) {
 	var secret [32]byte
 	if _, err := rand.Read(secret[:]); err != nil {
 		return agent.MCPConnection{}, nil, err
 	}
 	token := hex.EncodeToString(secret[:])
-	access := &lease{live: true}
+	access := &lease{live: true, observePointer: observe}
 	host.mu.Lock()
 	select {
 	case <-host.done:
@@ -274,18 +276,20 @@ func (host *Host) point(ctx context.Context, points []point) error {
 	}
 
 	host.mu.Lock()
-	defer host.mu.Unlock()
 	access, err := accessLocked(ctx)
 	if err != nil {
+		host.mu.Unlock()
 		return err
 	}
 	stamp := time.Now()
 	if stamp.Sub(access.lastInk) < 200*time.Millisecond {
+		host.mu.Unlock()
 		return errors.New("wait before sending another laser stroke")
 	}
 	access.lastInk = stamp
 	host.strokes[access] = stroke{points}
 	host.publishLocked()
+	host.mu.Unlock()
 	time.AfterFunc(pointerLifetime, func() {
 		host.mu.Lock()
 		defer host.mu.Unlock()
@@ -294,6 +298,9 @@ func (host *Host) point(ctx context.Context, points []point) error {
 			host.publishLocked()
 		}
 	})
+	if access.observePointer != nil {
+		access.observePointer(points)
+	}
 	return nil
 }
 
