@@ -15,7 +15,8 @@ func TestCodexThreadReceivesOnlyItsGrantedBoardTools(t *testing.T) {
 		tools *MCPConnection
 	}{
 		{"none", nil},
-		{"granted", &MCPConnection{URL: "http://127.0.0.1:12345/mcp", Token: "fixture-token"}},
+		{"read", &MCPConnection{URL: "http://127.0.0.1:12345/mcp", Token: "fixture-token"}},
+		{"write", &MCPConnection{URL: "http://127.0.0.1:12345/mcp", Token: "fixture-token", CanEdit: true}},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
 			t.Setenv("MINDPLANE_CODEX_MCP_FIXTURE", scenario.name)
@@ -58,20 +59,34 @@ func TestCodexToolFixture(t *testing.T) {
 		case "initialized":
 		case "thread/start":
 			var options struct {
-				Config struct {
+				Sandbox        string `json:"sandbox"`
+				ApprovalPolicy string `json:"approvalPolicy"`
+				Config         struct {
 					Servers map[string]struct {
-						URL     string            `json:"url"`
-						Headers map[string]string `json:"http_headers"`
+						URL                 string            `json:"url"`
+						Headers             map[string]string `json:"http_headers"`
+						DefaultApprovalMode string            `json:"default_tools_approval_mode"`
+						Tools               map[string]struct {
+							ApprovalMode string `json:"approval_mode"`
+						} `json:"tools"`
 					} `json:"mcp_servers"`
 				} `json:"config"`
 			}
-			if json.Unmarshal(message.Params, &options) != nil || options.Config.Servers == nil {
+			if json.Unmarshal(message.Params, &options) != nil || options.Config.Servers == nil ||
+				options.Sandbox != "read-only" || options.ApprovalPolicy != "never" {
 				os.Exit(1)
 			}
 			servers := options.Config.Servers
-			if mode == "granted" {
-				if server := servers["mindplane"]; len(servers) != 1 || server.URL != "http://127.0.0.1:12345/mcp" ||
-					server.Headers["Authorization"] != "Bearer fixture-token" {
+			if mode == "read" || mode == "write" {
+				server := servers["mindplane"]
+				if len(servers) != 1 || server.URL != "http://127.0.0.1:12345/mcp" ||
+					server.Headers["Authorization"] != "Bearer fixture-token" || server.DefaultApprovalMode != "" {
+					os.Exit(1)
+				}
+				if mode == "write" && (len(server.Tools) != 1 || server.Tools["mindplane_edit"].ApprovalMode != "approve") {
+					os.Exit(1)
+				}
+				if mode == "read" && len(server.Tools) != 0 {
 					os.Exit(1)
 				}
 			} else if len(servers) != 0 {

@@ -91,9 +91,17 @@ func (provider *stdioProvider) codex(ctx context.Context, conn *rpc, dir, prompt
 	}
 	servers := make(map[string]any)
 	if tools != nil {
-		servers["mindplane"] = map[string]any{
+		server := map[string]any{
 			"url": tools.URL, "http_headers": map[string]string{"Authorization": "Bearer " + tools.Token},
 		}
+		if tools.CanEdit {
+			// This tool already has a write grant scoped to the current board turn.
+			// Keep app-server's approval policy for commands, files and other tools.
+			server["tools"] = map[string]any{
+				"mindplane_edit": map[string]string{"approval_mode": "approve"},
+			}
+		}
+		servers["mindplane"] = server
 	}
 	params := map[string]any{
 		"cwd": dir, "sandbox": "read-only", "approvalPolicy": "never", "ephemeral": true,
