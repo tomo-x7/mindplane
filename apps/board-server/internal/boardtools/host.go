@@ -46,6 +46,7 @@ type hostState struct {
 type GuestBoard interface {
 	SearchTool(context.Context, string, int) (board.ToolIndex, error)
 	InspectTool(context.Context, string) (board.ToolObject, error)
+	ReadAttachmentTool(context.Context, string, int, int) (board.AttachmentText, error)
 	EditTool(context.Context, board.ToolEdit) (board.ToolChange, error)
 }
 
@@ -178,12 +179,17 @@ func (host *Host) addTools(server *mcp.Server) {
 	type pointer struct {
 		Points []point `json:"points" jsonschema:"between 2 and 128 board coordinates"`
 	}
+	type document struct {
+		ID     string `json:"id"`
+		Offset int    `json:"offset,omitempty" jsonschema:"UTF-8 byte offset from nextOffset in the previous response"`
+		Limit  int    `json:"limit,omitempty" jsonschema:"maximum bytes per response, up to 24576"`
+	}
 	type result struct {
 		Visible bool `json:"visible"`
 	}
 	readOnly := &mcp.ToolAnnotations{ReadOnlyHint: true}
 	mcp.AddTool(server, &mcp.Tool{
-		Name: "mindplane_search", Description: "Find board drawings, charts, frames, or chats and get shared memory and board revision.",
+		Name: "mindplane_search", Description: "Find board drawings, charts, frames, attachments, or chats and get shared memory and board revision.",
 		Annotations: readOnly,
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, args search) (*mcp.CallToolResult, board.ToolIndex, error) {
 		if err := host.access(ctx); err != nil {
@@ -196,7 +202,7 @@ func (host *Host) addTools(server *mcp.Server) {
 		return nil, host.board.Search(args.Query, args.Limit), nil
 	})
 	mcp.AddTool(server, &mcp.Tool{
-		Name: "mindplane_get", Description: "Get a board item by ID. Chat results contain recent messages; image files are represented by references.",
+		Name: "mindplane_get", Description: "Get a board item by ID. Attachment results include available preview text; use mindplane_read_attachment for more.",
 		Annotations: readOnly,
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, args item) (*mcp.CallToolResult, board.ToolObject, error) {
 		if err := host.access(ctx); err != nil {
@@ -208,6 +214,20 @@ func (host *Host) addTools(server *mcp.Server) {
 		}
 		result, err := host.board.Inspect(args.ID)
 		return nil, result, err
+	})
+	mcp.AddTool(server, &mcp.Tool{
+		Name: "mindplane_read_attachment", Description: "Read available PDF, text, or Markdown content by board attachment ID. Use nextOffset to read further.",
+		Annotations: readOnly,
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, args document) (*mcp.CallToolResult, board.AttachmentText, error) {
+		if err := host.access(ctx); err != nil {
+			return nil, board.AttachmentText{}, err
+		}
+		if host.guest != nil {
+			out, err := host.guest.ReadAttachmentTool(ctx, args.ID, args.Offset, args.Limit)
+			return nil, out, err
+		}
+		out, err := host.board.ReadAttachment(args.ID, args.Offset, args.Limit)
+		return nil, out, err
 	})
 	if host.guest == nil {
 		mcp.AddTool(server, &mcp.Tool{

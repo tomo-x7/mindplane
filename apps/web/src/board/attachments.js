@@ -9,6 +9,13 @@ const formats = {
   md: { label: 'Markdown', mime: 'text/markdown' },
 }
 
+async function pdfText(data) {
+  const { extractPdfText } = await import('./pdf-text.js')
+  return extractPdfText(typeof data === 'string'
+    ? Uint8Array.from(atob(data), (byte) => byte.charCodeAt(0))
+    : data)
+}
+
 async function attachmentFromFile(file) {
   const format = /\.(pdf|txt|md)$/i.exec(file.name)?.[1].toLowerCase()
   if (!format || /[/\\\p{Cc}]/u.test(file.name) || new TextEncoder().encode(file.name).length > 512) {
@@ -31,6 +38,10 @@ async function attachmentFromFile(file) {
     reader.addEventListener('error', () => reject(new Error('ファイルを読み込めませんでした')))
     reader.readAsDataURL(file)
   })
+  if (format === 'pdf') {
+    const excerpt = await pdfText(new Uint8Array(await file.arrayBuffer())).catch(() => ({}))
+    return { format, data, ...excerpt }
+  }
   return { format, data }
 }
 
@@ -55,6 +66,29 @@ export function setupAttachments({ objects, cards, changed, editable, readOnly, 
   const submit = form.querySelector('[type="submit"]')
   const error = form.querySelector('[role="alert"]')
   const mounted = new Map()
+  const attempted = new WeakSet()
+  let indexing = false
+
+  async function indexExisting() {
+    if (indexing || !editable()) return
+    indexing = true
+    try {
+      while (editable()) {
+        const object = Object.values(objects).find(({ attachment }) =>
+          attachment?.format === 'pdf' && attachment.text === undefined && !attempted.has(attachment))
+        if (!object) break
+        const file = object.attachment
+        attempted.add(file)
+        const excerpt = await pdfText(file.data).catch(() => null)
+        if (excerpt && editable() && objects[object.id]?.attachment === file) {
+          Object.assign(file, excerpt)
+          changed()
+        }
+      }
+    } finally {
+      indexing = false
+    }
+  }
 
   function mount(object) {
     const card = document.createElement('article')
@@ -108,6 +142,7 @@ export function setupAttachments({ objects, cards, changed, editable, readOnly, 
       view.download.setAttribute('aria-label', `${object.title} をダウンロード`)
     }
     cards.scheduleLayout()
+    if (!readOnly) setTimeout(indexExisting, 0)
   }
 
   open.hidden = readOnly

@@ -290,6 +290,11 @@ func (remote *remote) InspectTool(ctx context.Context, id string) (out board.Too
 	return out, err
 }
 
+func (remote *remote) ReadAttachmentTool(ctx context.Context, id string, offset, limit int) (out board.AttachmentText, err error) {
+	err = remote.tool(ctx, guestshare.ToolRequest{Action: "attachment", ID: id, Offset: offset, Limit: limit}, &out)
+	return
+}
+
 func (remote *remote) EditTool(ctx context.Context, edit board.ToolEdit) (out board.ToolChange, err error) {
 	err = remote.tool(ctx, guestshare.ToolRequest{Action: "edit", Edit: &edit}, &out)
 	return out, err

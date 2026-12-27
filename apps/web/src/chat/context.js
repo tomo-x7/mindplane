@@ -1,4 +1,5 @@
 const maxSnapshotBytes = 256 * 1024
+const maxExcerptBytes = 32 * 1024
 const shapeLabels = {
   draw: '手書き', highlight: 'ハイライト', geo: '図形', arrow: '矢印', line: '直線',
   text: 'テキスト', note: '付箋', image: '画像',
@@ -28,7 +29,15 @@ export function setupContext(board, store, editor, changed, readOnly = false) {
   function resolve({ kind, targetId }) {
     if (kind === 'object') {
       const object = Object.hasOwn(board.objects, targetId) && board.objects[targetId]
-      if (object?.attachment) return { title: object.title, value: { ...object, attachment: { format: object.attachment.format } } }
+      if (object?.attachment) {
+        const file = object.attachment
+        const bytes = file.format === 'pdf' ? encoder.encode(file.text ?? '') :
+          Uint8Array.from(atob(file.data.slice(0, 4 * Math.ceil(maxExcerptBytes / 3))), (byte) => byte.charCodeAt(0))
+        const text = new TextDecoder().decode(bytes.subarray(0, maxExcerptBytes), { stream: true })
+        const truncated = file.truncated || bytes.length > maxExcerptBytes ||
+          (file.format !== 'pdf' && file.data.length > 4 * Math.ceil(maxExcerptBytes / 3))
+        return { title: object.title, value: { ...object, attachment: { format: file.format, text, ...(truncated ? { truncated: true } : {}) } } }
+      }
       if (object) return { title: object.title, value: object }
     } else if (kind === 'chat') {
       const chat = Object.hasOwn(board.chats, targetId) && board.chats[targetId]
@@ -48,7 +57,7 @@ export function setupContext(board, store, editor, changed, readOnly = false) {
       return value.messages.slice(-5).map(({ role, text }) => `${role === 'assistant' ? 'AI' : '自分'}　${text}`).join('\n') || 'メッセージはありません'
     }
     if (kind === 'object') {
-      if (value.attachment) return `添付資料（${value.attachment.format.toUpperCase()}）`
+      if (value.attachment) return value.attachment.text?.trim() || `添付資料（${value.attachment.format.toUpperCase()}）の本文を取得できませんでした`
       return value.source ?? `${Math.round(value.width)} × ${Math.round(value.height)}`
     }
     return value.shape.props?.text ?? value.shape.props?.label ?? shapeLabels[value.shape.type] ?? '描画'

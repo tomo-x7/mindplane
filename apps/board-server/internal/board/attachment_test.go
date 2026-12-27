@@ -40,6 +40,32 @@ func TestAttachmentArchiveAndContext(t *testing.T) {
 	if strings.Contains(live.Text, `"data"`) || live.Label != attachment.Title {
 		t.Fatalf("unexpected attachment in the text prompt: %+v", live)
 	}
+	if !strings.Contains(live.Text, "original notes") {
+		t.Fatalf("live prompt omitted attachment text: %s", live.Text)
+	}
+}
+
+func TestAttachmentTextPagesPreserveUTF8(t *testing.T) {
+	const original = "日本語のPDF本文"
+	text := original
+	doc := boardObject{Title: "notes.pdf", Type: "attachment", Attachment: &documentAttachment{
+		Format: "pdf", Data: []byte("%PDF-1.7\n"), Text: &text,
+	}}
+	var recovered strings.Builder
+	for offset := 0; ; {
+		chunk := doc.attachmentText(offset, 5)
+		recovered.WriteString(chunk.Text)
+		if chunk.NextOffset == nil {
+			break
+		}
+		if *chunk.NextOffset <= offset {
+			t.Fatal("attachment cursor did not advance")
+		}
+		offset = *chunk.NextOffset
+	}
+	if recovered.String() != original {
+		t.Fatalf("attachment pages lost text: %q", recovered.String())
+	}
 }
 
 func TestInvalidAttachmentsAreRejected(t *testing.T) {

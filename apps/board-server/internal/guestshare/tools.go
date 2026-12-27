@@ -11,6 +11,7 @@ type ToolRequest struct {
 	Action string          `json:"action"`
 	Query  string          `json:"query,omitempty"`
 	Limit  int             `json:"limit,omitempty"`
+	Offset int             `json:"offset,omitempty"`
 	ID     string          `json:"id,omitempty"`
 	Edit   *board.ToolEdit `json:"edit,omitempty"`
 }
@@ -43,6 +44,13 @@ func (share *Share) tools(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		respond(w, http.StatusOK, object)
+	case "attachment":
+		result, err := share.board.ReadAttachment(in.ID, in.Offset, in.Limit)
+		if err != nil {
+			http.Error(w, "attachment unavailable", http.StatusNotFound)
+			return
+		}
+		respond(w, http.StatusOK, result)
 	case "edit":
 		if in.Edit == nil {
 			http.Error(w, "edit is required", http.StatusBadRequest)

@@ -9,6 +9,7 @@
   "dependencies": {
     "@quickdrawjs/core": "0.3.0",
     "mermaid": "13.0.0",
+    "pdfjs-dist": "5.4.624",
     "qrcode": "1.5.4"
   },
   "devDependencies": {

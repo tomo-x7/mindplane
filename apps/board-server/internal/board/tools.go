@@ -108,7 +108,15 @@ func inspectBoard(state boardState, id string) (ToolObject, error) {
 
 	var data []byte
 	if item, ok := state.Objects[id]; ok {
-		data, _ = json.Marshal(item.withoutAttachmentData())
+		metadata := item.withoutAttachmentData()
+		if item.Attachment != nil {
+			excerpt := item.attachmentText(0, 8<<10)
+			if excerpt.Available {
+				metadata.Attachment.Text = &excerpt.Text
+				metadata.Attachment.Truncated = excerpt.Truncated || excerpt.NextOffset != nil
+			}
+		}
+		data, _ = json.Marshal(metadata)
 	} else if chat, ok := state.Chats[id]; ok {
 		messages := make([]Message, 0, 12)
 		for _, msg := range chat.Messages[max(0, len(chat.Messages)-12):] {
