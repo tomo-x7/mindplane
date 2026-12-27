@@ -53,7 +53,7 @@ func (service *Service) join(w http.ResponseWriter, r *http.Request) {
 	var input struct {
 		URL string `json:"url"`
 	}
-	if !decode(w, r, &input, 4096) {
+	if !decode(w, r, &input, 64<<10) {
 		return
 	}
 	provider := service.provider()
@@ -275,7 +275,7 @@ func (active *session) contribute(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "host did not save the contribution", http.StatusBadGateway)
 		return
 	}
-	if input.Action == "context" {
+	if input.Action == "context" || input.Action == "create" {
 		reply(w, http.StatusOK, result)
 		return
 	}

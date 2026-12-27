@@ -517,6 +517,43 @@ dialog .primary-button:disabled { opacity: .6; }
 }
 .chat-composer textarea:focus { outline: none; }
 .chat-input-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .3rem; }
+.chat-context-actions { display: flex; gap: .2rem; margin-inline-end: auto; }
+.chat-context:has(.context-list[hidden]):has(p[hidden]) { display: none; }
+.chat-context > p { margin: 0 0 .3rem; color: #526259; font-size: .75rem; }
+.chat-context .context-list { margin-block-end: .3rem; }
+#chat-panel .chat-icon, .chat-composer .chat-icon {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 2.15rem;
+  height: 2.15rem;
+  padding: 0;
+}
+.chat-icon svg { width: 1rem; height: 1rem; }
+.chat-icon::after {
+  content: attr(data-tooltip);
+  position: absolute;
+  inset-block-end: calc(100% + .35rem);
+  inset-inline-end: 0;
+  z-index: 3;
+  padding: .26rem .44rem;
+  border-radius: .35rem;
+  background: #263b32;
+  color: #fff;
+  font-size: .72rem;
+  white-space: nowrap;
+  pointer-events: none;
+  visibility: hidden;
+}
+.chat-context-actions .chat-icon::after { inset-inline: 0 auto; }
+.chat-icon:focus-visible::after { visibility: visible; }
+@media (hover: hover) {
+  .chat-icon:not(:disabled):hover::after { visibility: visible; }
+}
+@media (pointer: coarse) {
+  #chat-panel .chat-icon, .chat-composer .chat-icon { width: 2.75rem; height: 2.75rem; }
+}
 #chat-panel .send-message, .chat-composer .send-message {
   border-color: #294d3d;
   background: #294d3d;
@@ -544,6 +581,14 @@ dialog .primary-button:disabled { opacity: .6; }
   text-align: start;
   text-overflow: ellipsis;
   border-color: transparent;
+}
+#chat-list li[draggable="true"] > .chat-link, #current-chat h3[draggable="true"] { cursor: grab; }
+#chat-list li[draggable="true"] > .chat-link:active, #current-chat h3[draggable="true"]:active { cursor: grabbing; }
+#chat-panel .chat-history-delete { border-color: transparent; }
+#chat-panel .chat-history-delete::after {
+  inset-block: 50% auto;
+  inset-inline-end: calc(100% + .25rem);
+  translate: 0 -50%;
 }
 
 #chat-panel [aria-current="true"] { background: #e9f1e8; }

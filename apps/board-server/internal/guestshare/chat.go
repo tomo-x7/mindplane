@@ -32,8 +32,9 @@ type ChatRequest struct {
 
 type ChatResult struct {
 	board.ChatState
-	Prompt string `json:"prompt,omitempty"`
-	Added  bool   `json:"added,omitempty"`
+	Prompt   string `json:"prompt,omitempty"`
+	Added    bool   `json:"added,omitempty"`
+	Revision uint64 `json:"revision,omitempty"`
 }
 
 func (share *Share) chat(w http.ResponseWriter, r *http.Request) {
@@ -87,7 +88,9 @@ func (share *Share) chat(w http.ResponseWriter, r *http.Request) {
 func (share *Share) applyChat(actor board.GuestActor, request ChatRequest) (result ChatResult, err error) {
 	switch request.Action {
 	case "create":
-		err = share.board.CreateGuestChat(actor, request.Chat, strings.TrimSpace(request.Title), request.Source, request.AutoTitle)
+		result.ChatState, err = share.board.CreateGuestChat(actor, request.Chat, strings.TrimSpace(request.Title), request.Source, request.AutoTitle, request.Targets)
+	case "delete":
+		result.Revision, err = share.board.DeleteGuestChat(actor, request.Chat)
 	case "read":
 		result.ChatState, err = share.board.GuestChat(actor, request.Chat)
 	case "place":

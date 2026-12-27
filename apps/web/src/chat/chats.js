@@ -1,8 +1,9 @@
 import { connectChats } from './connection.js'
-import { chatButton as button, chatDraft, setupChatPanel } from './panel.js'
+import { chatButton as button, chatDraft, draggableChat, setupChatDrop, setupChatPanel } from './panel.js'
+import { chatIcon } from './icons.js'
 import { dictationButton, playbackButton, stopDictation } from './voice.js'
 
-const chatTransfer = 'application/x-mindplane-chat'
+const touchKeyboard = window.matchMedia('(pointer: coarse) and (hover: none)')
 
 export function sizeChatCard(card, { width, height, collapsed }) {
   card.style.width = width ? `${width}px` : ''
@@ -91,7 +92,7 @@ function messageItem(message, saved = true, userLabel = '自分', extract, drawi
   return item
 }
 
-export function composer(provider, send, stop, approve, resumeQueue, steer, draft = {}) {
+export function composer(provider, send, stop, approve, resumeQueue, steer, { draft = {}, context } = {}) {
   const box = document.createElement('div')
   box.className = 'chat-input'
   const status = document.createElement('p')
@@ -110,8 +111,6 @@ export function composer(provider, send, stop, approve, resumeQueue, steer, draf
   const submit = document.createElement('button')
   submit.type = 'submit'
   submit.className = 'send-message'
-  submit.title = 'Enter で送信 · Shift+Enter で改行'
-  submit.textContent = provider.enabled ? '送信' : '記録'
   const cancel = button('中断', async () => {
     if (!running || stopping) return
     stopping = true
@@ -133,12 +132,17 @@ export function composer(provider, send, stop, approve, resumeQueue, steer, draf
   failure.hidden = true
   const actions = document.createElement('div')
   actions.className = 'chat-input-actions'
+  const references = context?.(() => input.focus())
+  if (references) {
+    form.append(references.section)
+    actions.append(references.actions)
+  }
   const voice = dictationButton(input, failure)
   if (voice) actions.append(voice)
   actions.append(cancel, submit)
   form.append(input, actions)
   input.addEventListener('keydown', (event) => {
-    if (event.key !== 'Enter' || event.shiftKey || event.isComposing || event.keyCode === 229) return
+    if (event.key !== 'Enter' || event.shiftKey || touchKeyboard.matches || event.isComposing || event.keyCode === 229) return
     event.preventDefault()
     if (!submit.disabled && input.value.trim()) form.requestSubmit()
   })
@@ -163,9 +167,12 @@ export function composer(provider, send, stop, approve, resumeQueue, steer, draf
   let queueKey
 
   function setSubmitState() {
-    submit.disabled = pending || (!provider.enabled && Boolean(running || queuedCount))
+    const queued = Boolean(running || queuedCount)
+    submit.disabled = pending || (!provider.enabled && queued)
     steerButton.disabled = pending || stopping
-    submit.textContent = !provider.enabled ? '記録' : running || queuedCount ? '送信予約' : '送信'
+    const label = !provider.enabled ? '記録' : queued ? '送信予約' : '送信'
+    chatIcon(submit, provider.enabled && queued ? 'queue' : 'send', label,
+      touchKeyboard.matches ? label : `${label}（Enter）`)
   }
 
   async function changeQueue(control, change) {
@@ -284,7 +291,6 @@ export function composer(provider, send, stop, approve, resumeQueue, steer, draf
 }
 
 export function setupChats(chats, views, cards, context, changed, flush, provider, extract, lifecycle) {
-  const surface = document.querySelector('#surface')
   const mounted = new Map()
   const runs = new Map()
   let selected
@@ -298,7 +304,9 @@ export function setupChats(chats, views, cards, context, changed, flush, provide
     () => new Set([selected, ...[...mounted.values()].map(({ view }) => view.chatId)].filter(Boolean)),
     (id, state) => {
       const chat = chats[id]
+      const wasListed = chat.messages.length > 0
       chat.messages = state.messages
+      if (wasListed !== (chat.messages.length > 0)) renderList()
       runs.set(id, state)
       if (selected === id) sidebarView?.()
       for (const { view, update } of mounted.values()) {
@@ -310,12 +318,17 @@ export function setupChats(chats, views, cards, context, changed, flush, provide
   )
 
   function renderList() {
-    panel.renderHistory(chats, selected, open, (row, chat) => {
-      row.draggable = true
-      row.addEventListener('dragstart', (event) => {
-        event.dataTransfer.effectAllowed = 'copy'
-        event.dataTransfer.setData(chatTransfer, chat.id)
-      })
+    panel.renderHistory(chats, selected, open, {
+      draggable: () => true,
+      remove: (chat) => async () => {
+        panel.notify()
+        try {
+          if (!await flush()) throw new Error('ボードの変更を保存してから続けてください')
+          await connection.remove(chat.id)
+        } catch (error) {
+          panel.notify(error.message)
+        }
+      },
     })
   }
 
@@ -343,12 +356,19 @@ export function setupChats(chats, views, cards, context, changed, flush, provide
   function conversation(chat, draftInput) {
     const history = transcript(chat.guestOwner ? 'ゲスト' : '自分', extract)
     const input = chat.guestOwner ? null : composer(provider, async (id, text) => {
+      if (!chats[chat.id] && draft !== chat) throw new Error('このチャットは削除されました')
       saveChat(chat)
       if (!await flush()) throw new Error('メッセージ送信前にボードを保存できませんでした')
       await connection.submit(chat.id, id, text)
     }, (id) => connection.cancel(chat.id, id), (turn, request, option) => connection.approve(chat.id, turn, request, option),
     () => connection.resumeQueue(chat.id),
-    (turn, id, text) => connection.steer(chat.id, turn, id, text), draftInput)
+    (turn, id, text) => connection.steer(chat.id, turn, id, text), {
+      draft: draftInput,
+      context: (focusQuestion) => context.panel(chat, {
+        focusQuestion,
+        onChange: () => { if (chats[chat.id]) changed() },
+      }),
+    })
 
     function update() {
       const state = runs.get(chat.id)
@@ -363,11 +383,13 @@ export function setupChats(chats, views, cards, context, changed, flush, provide
     const chat = chats[id] ?? (draft?.id === id ? draft : undefined)
     if (!chat) return
     stopDictation()
+    context.stopLasso()
     panel.notify()
     selected = id
     if (reveal) panel.show(true)
     renderList()
     const heading = document.createElement('h3')
+    draggableChat(heading, chat)
     const controls = document.createElement('div')
     controls.className = 'chat-controls'
     const fork = button('会話を分岐', () => forkChat(chat))
@@ -379,19 +401,11 @@ export function setupChats(chats, views, cards, context, changed, flush, provide
     controls.append(fork, place)
     const view = conversation(chat, panel.draft(id))
     current.replaceChildren(heading, controls)
-    if (!chat.guestOwner) current.append(context.panel(chat, {
-      onChange: () => {
-        if (chats[id]) changed()
-        else saveChat(chat)
-        sidebarView?.()
-      },
-      focusQuestion: () => view.input?.querySelector('textarea')?.focus(),
-    }))
-    else context.stopLasso()
     current.append(view.history)
     if (view.input) current.append(view.input)
     sidebarView = () => {
       if (heading.textContent !== chat.title) heading.textContent = heading.title = chat.title
+      heading.draggable = chat.messages.length > 0
       fork.hidden = !chat.messages.length
       view.update()
     }
@@ -466,21 +480,12 @@ export function setupChats(chats, views, cards, context, changed, flush, provide
     changed()
   }
 
-  surface.addEventListener('dragover', (event) => {
-    if (!event.dataTransfer.types.includes(chatTransfer)) return
-    event.preventDefault()
-    event.dataTransfer.dropEffect = 'copy'
-  }, { capture: true })
-  surface.addEventListener('drop', (event) => {
-    if (!event.dataTransfer.types.includes(chatTransfer)) return
-    event.preventDefault()
-    event.stopPropagation()
-    const id = event.dataTransfer.getData(chatTransfer)
-    if (Object.hasOwn(chats, id)) addView(id, cards.fromScreen(event.clientX, event.clientY))
-  }, { capture: true })
+  setupChatDrop(cards, (id, point) => {
+    if (Object.hasOwn(chats, id) && chats[id].messages.length) addView(id, point)
+  })
 
   for (const view of Object.values(views)) mount(view)
-  const first = Object.values(chats)[0]
+  const first = Object.values(chats).find((chat) => chat.messages.length)
   if (first) open(first.id, false)
   else startDraft(false, false)
 

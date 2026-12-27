@@ -1,3 +1,7 @@
+import { chatIcon } from './icons.js'
+
+const chatTransfer = 'application/x-mindplane-chat'
+
 export function chatButton(label, onClick) {
   const button = document.createElement('button')
   button.type = 'button'
@@ -11,6 +15,34 @@ export function chatDraft(owner) {
     id: `chat:${crypto.randomUUID()}`, title: '新しいチャット', autoTitle: true, messages: [],
     ...(owner && { guestOwner: owner }),
   }
+}
+
+export function draggableChat(element, chat) {
+  element.draggable = true
+  element.addEventListener('dragstart', (event) => {
+    if (event.target.closest('.chat-history-delete')) {
+      event.preventDefault()
+      return
+    }
+    event.dataTransfer.effectAllowed = 'copy'
+    event.dataTransfer.setData(chatTransfer, chat.id)
+  })
+}
+
+export function setupChatDrop(cards, place) {
+  const surface = document.querySelector('#surface')
+  surface.addEventListener('dragover', (event) => {
+    if (!event.dataTransfer.types.includes(chatTransfer)) return
+    event.preventDefault()
+    event.dataTransfer.dropEffect = 'copy'
+  }, { capture: true })
+  surface.addEventListener('drop', (event) => {
+    if (!event.dataTransfer.types.includes(chatTransfer)) return
+    event.preventDefault()
+    event.stopPropagation()
+    const id = event.dataTransfer.getData(chatTransfer)
+    if (id) place(id, cards.fromScreen(event.clientX, event.clientY))
+  }, { capture: true })
 }
 
 export function setupChatPanel(cards, context, { available = true, create } = {}) {
@@ -112,10 +144,13 @@ export function setupChatPanel(cards, context, { available = true, create } = {}
   viewport?.addEventListener('scroll', updateSheetSize)
   renderPanel()
 
-  function renderHistory(chats, selected, open, customize) {
+  function renderHistory(chats, selected, open, { draggable, remove } = {}) {
+    const focused = list.contains(document.activeElement) && document.activeElement.closest('li')?.dataset.id
     list.replaceChildren()
     for (const chat of Object.values(chats)) {
+      if (!chat.messages.length) continue
       const row = document.createElement('li')
+      row.dataset.id = chat.id
       const item = chatButton(chat.title, () => {
         history.open = false
         open(chat.id)
@@ -129,7 +164,22 @@ export function setupChatPanel(cards, context, { available = true, create } = {}
       item.title = chat.title
       if (selected === chat.id) item.setAttribute('aria-current', 'true')
       row.append(item)
-      customize?.(row, chat)
+      if (draggable?.(chat)) draggableChat(row, chat)
+      const onRemove = remove?.(chat)
+      if (onRemove) {
+        const trash = chatButton('', async () => {
+          if (!window.confirm(`「${chat.title}」の会話とキャンバス上のカードを削除しますか？`)) return
+          trash.disabled = true
+          try {
+            await onRemove()
+          } finally {
+            trash.disabled = false
+          }
+        })
+        trash.className = 'chat-history-delete'
+        chatIcon(trash, 'remove', `「${chat.title}」を削除`, 'チャットを削除')
+        row.append(trash)
+      }
       list.append(row)
     }
     if (!list.childElementCount) {
@@ -137,6 +187,11 @@ export function setupChatPanel(cards, context, { available = true, create } = {}
       empty.textContent = 'チャット履歴はまだありません'
       empty.className = 'empty-chat'
       list.append(empty)
+    }
+    if (focused && history.open) {
+      const row = [...list.children].find((entry) => entry.dataset.id === focused)
+      const target = row?.firstElementChild ?? history.querySelector('summary')
+      target.focus({ preventScroll: true })
     }
   }
 

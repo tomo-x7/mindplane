@@ -93,6 +93,17 @@ export function connectChats(hasChat, visibleChats, applyState, prefix = '', lif
     if (!response.ok && response.status !== 404) throw new Error('中断できませんでした')
   }
 
+  async function remove(id) {
+    const headers = lifecycle.boardEpoch ? { 'X-Mindplane-Board-Epoch': lifecycle.boardEpoch } : {}
+    const response = await fetch(`${root}/${encodeURIComponent(id)}`, { method: 'DELETE', headers })
+    if (response.status === 412) lifecycle.boardReplaced?.()
+    if (response.status === 409) throw new Error('応答や送信予約を中断してから削除してください')
+    if (!response.ok) throw new Error('チャットを削除できませんでした')
+    versions.delete(id)
+    const { revision } = await response.json()
+    await lifecycle.changedRevision?.(revision)
+  }
+
   async function resumeQueue(id) {
     const epoch = generation
     const response = await fetch(`${root}/${encodeURIComponent(id)}/queue/resume`, { method: 'POST' })
@@ -132,5 +143,5 @@ export function connectChats(hasChat, visibleChats, applyState, prefix = '', lif
     if (epoch !== generation) refresh(id)
   }
 
-  return { refresh, submit, cancel, approve, resumeQueue, steer }
+  return { refresh, submit, cancel, approve, resumeQueue, steer, remove }
 }

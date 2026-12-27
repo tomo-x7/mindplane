@@ -243,6 +243,11 @@ func (remote *remote) Chat(id string) (board.ChatState, error) {
 	return out.ChatState, err
 }
 
+func (remote *remote) DeleteChat(id, _ string) (uint64, error) {
+	out, err := remote.chat(guestshare.ChatRequest{Action: "delete", Chat: id})
+	return out.Revision, err
+}
+
 func (remote *remote) BeginTurn(id, turn, text string, run bool) (string, bool, error) {
 	if !run {
 		return "", false, errors.New("guest server has no AI provider")

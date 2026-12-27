@@ -2,11 +2,54 @@ package board
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"path/filepath"
 	"strings"
 	"testing"
 )
+
+func TestDeleteChatPreservesForkAndRemovesCanvasViews(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "board.mindplane")
+	store, err := Open(path, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	store.state.Chats["source"] = boardChat{ID: "source", Title: "Guest chat", GuestOwner: "guest", Messages: []Message{}}
+	store.state.Chats["fork"] = boardChat{ID: "fork", Title: "Fork", SourceChat: "source", Messages: []Message{{Role: "user", Text: "Keep this"}}}
+	store.state.Views["source-view"] = chatView{ID: "source-view", ChatID: "source"}
+	store.state.Views["fork-view"] = chatView{ID: "fork-view", ChatID: "fork"}
+	if _, err := store.DeleteGuestChat(GuestActor{ID: "other", Discussion: true}, "source"); !errors.Is(err, ErrChatReadOnly) {
+		t.Fatalf("another guest could delete the chat: %v", err)
+	}
+	if _, err := store.DeleteChat("source", "stale"); !errors.Is(err, ErrBoardReplaced) {
+		t.Fatalf("deleted with a stale epoch: %v", err)
+	}
+	actor := GuestActor{ID: "guest"}
+	if _, _, err := store.BeginGuestTurn(actor, "source", "question", "Question"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.DeleteGuestChat(actor, "source"); !errors.Is(err, ErrTurnActive) {
+		t.Fatalf("deleted a running turn: %v", err)
+	}
+	if err := store.FinishGuestTurn(actor, "source", "question", TurnComplete, "Answer"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.DeleteGuestChat(actor, "source"); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := Open(path, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fork, err := reopened.Chat("fork")
+	if err != nil || fork.SourceChat != "" || len(fork.Messages) != 1 || fork.Messages[0].Text != "Keep this" {
+		t.Fatalf("fork was not preserved: %+v (%v)", fork, err)
+	}
+	if _, err := reopened.Chat("source"); !errors.Is(err, ErrChatNotFound) || len(reopened.state.Views) != 1 || reopened.state.Views["fork-view"].ChatID != "fork" {
+		t.Fatalf("deleted chat or its views survived: %+v (%v)", reopened.state.Views, err)
+	}
+}
 
 func TestTurnPreservesTranscriptAcrossCanvasSavesAndRestart(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "board.mindplane")

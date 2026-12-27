@@ -91,6 +91,13 @@ async function openBoard(guest) {
   let toolChange
   let remoteKind
   let chatUI
+  const chatLifecycle = {
+    boardEpoch, boardReplaced,
+    changedRevision(incoming) {
+      receiveRevision(incoming, guest ? 'guest' : 'canvas')
+      return syncing
+    },
+  }
   let toolbar
   function setBoardReadonly(readonly) {
     editor.setReadonly(readonly)
@@ -310,7 +317,7 @@ async function openBoard(guest) {
   const provider = await loadingProvider
   if (guest) {
     showGuestMode(guest)
-    chatUI = setupGuestChats(initial, cards, context, guest, provider, flush, extract)
+    chatUI = setupGuestChats(initial, cards, context, guest, provider, flush, extract, chatLifecycle)
     function watchHTTPS() {
       const guestEvents = new EventSource(boardPath('/api/guest/events'))
       guestEvents.addEventListener('message', (event) => receiveRevision(Number(event.data), 'guest'))
@@ -355,7 +362,7 @@ async function openBoard(guest) {
       watchHTTPS()
     }
   } else {
-    chatUI = setupChats(initial.chats, initial.views, cards, context, changed, flush, provider, extract, { boardEpoch, boardReplaced })
+    chatUI = setupChats(initial.chats, initial.views, cards, context, changed, flush, provider, extract, chatLifecycle)
     setupSharing((incoming) => receiveRevision(incoming, 'canvas'), deltaEnabled)
     setupBoards(flush)
     document.querySelector('#download-board').href = boardPath('/api/board/archive')

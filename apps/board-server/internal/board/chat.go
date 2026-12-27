@@ -68,6 +68,53 @@ func (board *Store) Chat(id string) (ChatState, error) {
 	return ChatState{Messages: slices.Clone(chat.Messages), Turn: turn, SourceChat: chat.SourceChat}, nil
 }
 
+// DeleteChat runs under the owner's chat service lock, which checks local active turns.
+func (board *Store) DeleteChat(id, epoch string) (uint64, error) {
+	return board.deleteChat(id, epoch, "")
+}
+
+func (board *Store) deleteChat(id, epoch, owner string) (uint64, error) {
+	board.mu.Lock()
+	defer board.mu.Unlock()
+	state := board.state
+	if owner == "" && epoch != board.epoch {
+		return 0, ErrBoardReplaced
+	}
+	chat, found := state.Chats[id]
+	if !found {
+		return *state.Revision, nil
+	}
+	if owner != "" && chat.GuestOwner != owner {
+		return 0, ErrChatReadOnly
+	}
+	if chat.GuestOwner != "" && chat.LastTurn != nil && chat.LastTurn.Status == TurnRunning {
+		return 0, ErrTurnActive
+	}
+	if *state.Revision == maxRevision {
+		return 0, ErrRevisionConflict
+	}
+	next := state
+	next.Chats = maps.Clone(state.Chats)
+	delete(next.Chats, id)
+	for forkID, fork := range next.Chats {
+		if fork.SourceChat == id {
+			fork.SourceChat = ""
+			next.Chats[forkID] = fork
+		}
+	}
+	next.Views = maps.Clone(state.Views)
+	maps.DeleteFunc(next.Views, func(_ string, view chatView) bool { return view.ChatID == id })
+	revision := *state.Revision + 1
+	next.Revision = &revision
+	if err := board.commit(next); err != nil {
+		return 0, err
+	}
+	if owner != "" {
+		board.signalGuestEdit(revision)
+	}
+	return revision, nil
+}
+
 // BeginTurn saves the user's entry before a provider starts. Repeating the
 // same submission ID is safe, even after the original turn has finished.
 func (board *Store) BeginTurn(chatID, turnID, text string, run bool) (prompt string, added bool, err error) {

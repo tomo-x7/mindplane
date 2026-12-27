@@ -1,3 +1,5 @@
+import { chatIcon } from './icons.js'
+
 let listening
 let speaking
 let paintNarration = () => {}
@@ -18,8 +20,7 @@ export function dictationButton(input, notice) {
   if (!Recognition) return null
   const button = document.createElement('button')
   button.type = 'button'
-  button.textContent = '音声入力'
-  button.title = 'マイクの音声をブラウザでテキストにします'
+  chatIcon(button, 'microphone', '音声入力')
   let recognition
 
   button.addEventListener('click', () => {
@@ -40,6 +41,7 @@ export function dictationButton(input, notice) {
       if (!text) return
       const prefix = input.value.trimEnd()
       input.value = `${prefix}${prefix ? ' ' : ''}${text}`.slice(0, input.maxLength)
+      input.dispatchEvent(new Event('input', { bubbles: true }))
       input.focus()
     }
     started.onerror = (event) => {
@@ -50,12 +52,12 @@ export function dictationButton(input, notice) {
     const reset = () => {
       recognition = undefined
       if (listening === started) listening = undefined
-      button.textContent = '音声入力'
+      chatIcon(button, 'microphone', '音声入力')
     }
     started.onend = reset
     try {
       started.start()
-      button.textContent = '停止'
+      chatIcon(button, 'stop', '音声入力を停止')
     } catch {
       reset()
       notice.textContent = '音声入力を開始できませんでした'

@@ -1,3 +1,5 @@
+import { chatIcon } from './icons.js'
+
 const maxSnapshotBytes = 256 * 1024
 const maxExcerptBytes = 32 * 1024
 const shapeLabels = {
@@ -19,9 +21,8 @@ export function setupContext(board, store, editor, changed, readOnly = false, la
   let editingSave
   let editingChange
   let targetGroups
-  let viewed
+  const views = new Set()
   let frame
-  let fingerprint
 
   function drawingTitle(shape) {
     const text = shape.props?.text ?? shape.props?.label
@@ -103,24 +104,25 @@ export function setupContext(board, store, editor, changed, readOnly = false, la
   }
 
   function panel(chat, { save, onChange = changed, focusQuestion } = {}) {
-    lasso?.stop(false)
     const section = document.createElement('section')
     section.className = 'chat-context'
     section.setAttribute('aria-label', 'チャットのコンテキスト')
+    const actions = document.createElement('div')
+    actions.className = 'chat-context-actions'
     const button = document.createElement('button')
     button.type = 'button'
-    button.textContent = 'ボードの参照を追加'
+    chatIcon(button, 'reference', 'ボードの参照を追加')
     button.addEventListener('click', () => open(chat, save, onChange))
     const list = document.createElement('ul')
     list.className = 'context-list'
     const notice = document.createElement('p')
     notice.setAttribute('role', 'status')
     notice.hidden = true
-    section.append(button)
+    actions.append(button)
     if (lasso) {
       const enclose = document.createElement('button')
       enclose.type = 'button'
-      enclose.textContent = '囲んで質問'
+      chatIcon(enclose, 'enclose', '囲んで質問')
       enclose.addEventListener('click', () => lasso.start(chat.id, enclose, async (targets, limited) => {
         notice.hidden = true
         enclose.disabled = true
@@ -135,18 +137,25 @@ export function setupContext(board, store, editor, changed, readOnly = false, la
           enclose.disabled = false
         }
       }))
-      section.append(enclose)
+      actions.append(enclose)
     }
     section.append(notice, list)
-    viewed = { chat, list, save, onChange, notice }
-    fingerprint = undefined
-    refresh()
-    return section
+    const view = { chat, list, save, onChange, notice, section }
+    views.add(view)
+    render(view)
+    scheduleRefresh()
+    return { section, actions }
   }
 
   function refresh() {
-    if (!viewed) return
-    const { chat, list } = viewed
+    for (const view of views) {
+      if (view.section.isConnected) render(view)
+      else views.delete(view)
+    }
+  }
+
+  function render(view) {
+    const { chat, list, save, onChange, notice } = view
     const entries = (chat.references ?? []).map((ref) => {
       const resolved = ref.mode === 'snapshot' ? ref.snapshot : resolve(ref)
       return {
@@ -157,8 +166,8 @@ export function setupContext(board, store, editor, changed, readOnly = false, la
       }
     })
     const nextFingerprint = JSON.stringify(entries)
-    if (nextFingerprint === fingerprint) return
-    fingerprint = nextFingerprint
+    if (nextFingerprint === view.fingerprint) return
+    view.fingerprint = nextFingerprint
     const expanded = new Set([...list.querySelectorAll('details[open]')].map((item) => item.dataset.id))
     list.replaceChildren()
     for (const entry of entries) {
@@ -176,18 +185,16 @@ export function setupContext(board, store, editor, changed, readOnly = false, la
       remove.textContent = '参照を解除'
       remove.setAttribute('aria-label', `「${entry.label}」の参照を解除`)
       remove.addEventListener('click', async () => {
-        const current = viewed
         remove.disabled = true
         try {
-          if (current.save) await current.save({ removeReference: entry.id })
-          else {
+          if (!save || await save({ removeReference: entry.id }) === false) {
             chat.references = chat.references.filter((ref) => ref.id !== entry.id)
-            current.onChange()
+            onChange()
           }
           refresh()
         } catch (failure) {
-          current.notice.textContent = failure.message
-          current.notice.hidden = false
+          notice.textContent = failure.message
+          notice.hidden = false
           remove.disabled = false
         }
       })
@@ -206,8 +213,7 @@ export function setupContext(board, store, editor, changed, readOnly = false, la
   }
 
   async function addReferences(chat, targets, selectedMode, save, onChange) {
-    if (save) {
-      await save({ targets })
+    if (save && await save({ targets }) !== false) {
       refresh()
       return
     }

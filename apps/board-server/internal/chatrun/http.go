@@ -21,6 +21,7 @@ var submissionID = regexp.MustCompile(`^[A-Za-z0-9_-]{8,128}$`)
 func (service *Service) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/ai", service.info)
 	mux.HandleFunc("GET /api/chats/{chat}", service.read)
+	mux.HandleFunc("DELETE /api/chats/{chat}", service.remove)
 	mux.HandleFunc("POST /api/chats/{chat}/turns", service.start)
 	mux.HandleFunc("POST /api/chats/{chat}/queue/resume", service.resume)
 	mux.HandleFunc("DELETE /api/chats/{chat}/turns/{turn}", service.stop)
@@ -56,6 +57,36 @@ func (service *Service) read(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, state)
+}
+
+func (service *Service) remove(w http.ResponseWriter, r *http.Request) {
+	store, ok := service.board.(interface {
+		DeleteChat(string, string) (uint64, error)
+	})
+	if !ok {
+		http.Error(w, "chat deletion is unavailable", http.StatusMethodNotAllowed)
+		return
+	}
+	id := r.PathValue("chat")
+	service.mu.Lock()
+	defer service.mu.Unlock()
+	if service.running[id] != nil || len(service.queues[id]) > 0 {
+		chatError(w, errBusy)
+		return
+	}
+	revision, err := store.DeleteChat(id, r.Header.Get(board.EpochHeader))
+	if err != nil {
+		chatError(w, err)
+		return
+	}
+	delete(service.failed, id)
+	if _, ok := service.native.saved[id]; ok {
+		delete(service.native.saved, id)
+		service.native.write()
+	}
+	writeJSON(w, http.StatusOK, struct {
+		Revision uint64 `json:"revision"`
+	}{revision})
 }
 
 type userSubmission struct {
@@ -230,7 +261,7 @@ func chatError(w http.ResponseWriter, err error) {
 		http.Error(w, "chat belongs to another participant", http.StatusForbidden)
 	case errors.Is(err, board.ErrBoardReplaced):
 		http.Error(w, err.Error(), http.StatusPreconditionFailed)
-	case errors.Is(err, errBusy), errors.Is(err, board.ErrTurnActive):
+	case errors.Is(err, errBusy), errors.Is(err, board.ErrTurnActive), errors.Is(err, board.ErrRevisionConflict):
 		http.Error(w, "chat already has an active turn", http.StatusConflict)
 	case errors.Is(err, errCapacity):
 		http.Error(w, "maximum simultaneous turns reached", http.StatusTooManyRequests)

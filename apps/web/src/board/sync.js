@@ -94,9 +94,11 @@ export function mergeToolEdit(base, local, remote, guest, incremental) {
   const newMemory = remote.memory ?? ''
   const oldMemory = base.memory ?? ''
   if (!drawing || !objects || !views || !metadata || (memory !== oldMemory && newMemory !== oldMemory && memory !== newMemory)) return null
-  const chats = Object.fromEntries(Object.entries(metadata).map(([id, fields]) => [id, {
-    ...fields, messages: (guest && !incremental ? remote.chats[id]?.messages : local.chats[id]?.messages) ?? remote.chats[id]?.messages ?? [],
-  }]))
+  const chats = Object.fromEntries(Object.entries(metadata).map(([id, fields]) => {
+    const localMessages = local.chats[id]?.messages
+    const messages = localMessages?.length && !(guest && !incremental) ? localMessages : remote.chats[id]?.messages
+    return [id, { ...fields, messages: messages ?? [] }]
+  }))
   return { drawing, objects, views, chats, memory: memory === oldMemory ? newMemory : memory }
 }
 

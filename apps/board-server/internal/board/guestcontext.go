@@ -30,18 +30,9 @@ func (board *Store) ChangeGuestContext(actor GuestActor, chatID string, add []Co
 	if remove != "" {
 		references = slices.DeleteFunc(references, func(ref contextReference) bool { return ref.ID == remove })
 	}
-	for _, target := range add {
-		if len(target.TargetID) > 128 || !visibleContextTarget(board.state, actor, chatID, target) {
-			return ChatState{}, ErrGuestChat
-		}
-		if slices.ContainsFunc(references, func(ref contextReference) bool {
-			return ref.Kind == target.Kind && ref.TargetID == target.TargetID && ref.Mode == "live"
-		}) {
-			continue
-		}
-		references = append(references, contextReference{
-			ID: "context:" + rand.Text(), Kind: target.Kind, TargetID: target.TargetID, Mode: "live",
-		})
+	references, err := appendGuestReferences(board.state, actor, chatID, references, add)
+	if err != nil {
+		return ChatState{}, err
 	}
 	if len(references) == len(chat.References) {
 		return ChatState{References: references}, nil
@@ -63,6 +54,22 @@ func (board *Store) ChangeGuestContext(actor GuestActor, chatID string, add []Co
 	}
 	board.signalGuestEdit(revision)
 	return ChatState{References: references}, nil
+}
+
+func appendGuestReferences(state boardState, actor GuestActor, chatID string, references []contextReference, targets []ContextTarget) ([]contextReference, error) {
+	for _, target := range targets {
+		if len(target.TargetID) > 128 || !visibleContextTarget(state, actor, chatID, target) {
+			return nil, ErrGuestChat
+		}
+		if !slices.ContainsFunc(references, func(ref contextReference) bool {
+			return ref.Kind == target.Kind && ref.TargetID == target.TargetID && ref.Mode == "live"
+		}) {
+			references = append(references, contextReference{
+				ID: "context:" + rand.Text(), Kind: target.Kind, TargetID: target.TargetID, Mode: "live",
+			})
+		}
+	}
+	return references, nil
 }
 
 func visibleContextTarget(state boardState, actor GuestActor, chatID string, target ContextTarget) bool {

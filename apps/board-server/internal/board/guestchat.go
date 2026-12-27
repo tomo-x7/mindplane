@@ -13,40 +13,52 @@ type GuestActor struct {
 	Discussion bool
 }
 
-func (board *Store) CreateGuestChat(actor GuestActor, id, title, source string, autoTitle bool) error {
+func (board *Store) CreateGuestChat(actor GuestActor, id, title, source string, autoTitle bool, targets []ContextTarget) (ChatState, error) {
 	board.mu.Lock()
 	defer board.mu.Unlock()
 	state := board.state
 	if existing, ok := state.Chats[id]; ok {
 		if existing.GuestOwner == actor.ID && existing.SourceChat == source && (existing.Title == title || autoTitle) {
-			return nil
+			return ChatState{References: existing.References}, nil
 		}
-		return ErrGuestChat
+		return ChatState{}, ErrGuestChat
 	}
 	chat := boardChat{ID: id, Title: title, AutoTitle: autoTitle && source == "", GuestOwner: actor.ID, Messages: []Message{}, SourceChat: source}
 	if source != "" {
 		original, ok := state.Chats[source]
 		if !ok || (!actor.Discussion && original.GuestOwner != actor.ID) {
-			return ErrChatNotFound
+			return ChatState{}, ErrChatNotFound
 		}
 		chat.Messages = slices.Clone(original.Messages)
 	}
+	references, err := appendGuestReferences(state, actor, id, nil, targets)
+	if err != nil {
+		return ChatState{}, err
+	}
+	chat.References = references
 	next := state
 	next.Chats = maps.Clone(next.Chats)
 	next.Chats[id] = chat
 	if *state.Revision == maxRevision {
-		return ErrRevisionConflict
+		return ChatState{}, ErrRevisionConflict
 	}
 	revision := *state.Revision + 1
 	next.Revision = &revision
 	if err := next.validate(); err != nil {
-		return ErrGuestChat
+		return ChatState{}, ErrGuestChat
 	}
 	if err := board.commit(next); err != nil {
-		return err
+		return ChatState{}, err
 	}
 	board.signalGuestEdit(revision)
-	return nil
+	return ChatState{References: references}, nil
+}
+
+func (board *Store) DeleteGuestChat(actor GuestActor, id string) (uint64, error) {
+	if actor.ID == "" {
+		return 0, ErrChatReadOnly
+	}
+	return board.deleteChat(id, "", actor.ID)
 }
 
 func (board *Store) GuestChat(actor GuestActor, id string) (ChatState, error) {
