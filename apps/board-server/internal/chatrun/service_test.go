@@ -61,7 +61,7 @@ func TestIndependentTurnsWithCancellationAndReconnect(t *testing.T) {
 		service.Stop(ctx)
 	}()
 	for _, id := range []string{"chat:1", "chat:2"} {
-		state, err := service.submit(id, "request-"+id, "question")
+		state, err := service.submit(id, "request-"+id, "question", "")
 		if err != nil || state.Turn == nil || state.Turn.Status != board.TurnRunning {
 			t.Fatalf("start %s: %+v %v", id, state, err)
 		}
@@ -73,7 +73,7 @@ func TestIndependentTurnsWithCancellationAndReconnect(t *testing.T) {
 			t.Fatal("both chats did not run in parallel")
 		}
 	}
-	queued, err := service.submit("chat:1", "request-extra", "again")
+	queued, err := service.submit("chat:1", "request-extra", "again", "")
 	if err != nil || len(queued.Queued) != 1 || queued.Turn.ID != "request-chat:1" {
 		t.Fatalf("queue turn without interrupting: %+v %v", queued, err)
 	}
@@ -118,7 +118,7 @@ func TestQueuedTurnsRunInOrderAfterReconnect(t *testing.T) {
 	})
 	const chat = "chat:1"
 	for _, id := range []string{"request-one", "request-two", "request-three", "request-two", "request-four"} {
-		if _, err := service.submit(chat, id, id); err != nil {
+		if _, err := service.submit(chat, id, id, ""); err != nil {
 			t.Fatal(err)
 		}
 	}

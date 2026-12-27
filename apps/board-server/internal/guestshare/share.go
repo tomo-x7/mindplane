@@ -71,6 +71,29 @@ func New(store *board.Store, secure bool) *Share {
 
 func (share *Share) OnChatUpdate(fn func(string)) { share.chatUpdates = fn }
 
+// ReplaceBoard excludes concurrent guest requests and revokes all invitations
+// after a successful replacement. Those invitations only cover the old board.
+func (share *Share) ReplaceBoard(replace func() error) error {
+	share.mu.Lock()
+	defer share.mu.Unlock()
+	owners := make(map[string]bool)
+	for id, invite := range share.invites {
+		if invite.info.AllowAI && invite.info.Joined {
+			owners[id] = true
+		}
+	}
+	if share.board.HasRunningGuestTurn(owners) {
+		return board.ErrTurnActive
+	}
+	if err := replace(); err != nil {
+		return err
+	}
+	for id := range share.invites {
+		share.dropLocked(id)
+	}
+	return nil
+}
+
 func (share *Share) RegisterOwner(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/share/invitations", share.list)
 	mux.HandleFunc("POST /api/share/invitations", share.create)

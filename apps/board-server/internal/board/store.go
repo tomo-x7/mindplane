@@ -2,6 +2,7 @@ package board
 
 import (
 	"bytes"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -29,13 +30,14 @@ type Store struct {
 	canvasChanged chan struct{}
 	guestChanged  chan struct{}
 	guestRevision uint64
+	epoch         string
 }
 
 // Open loads the board file, its recovery copy, or the legacy working file.
 func Open(path, legacyPath string) (*Store, error) {
 	state, err := readBoard(path)
 	if err == nil {
-		return &Store{path: path, state: state, hasFile: true}, nil
+		return &Store{path: path, state: state, hasFile: true, epoch: rand.Text()}, nil
 	}
 	if !errors.Is(err, os.ErrNotExist) && !errors.Is(err, errBoardContents) {
 		return nil, err
@@ -44,7 +46,7 @@ func Open(path, legacyPath string) (*Store, error) {
 	backup, backupErr := readBoard(path + ".bak")
 	if backupErr == nil {
 		log.Printf("restored board from backup %q at revision %d", path+".bak", *backup.Revision)
-		return &Store{path: path, state: backup, hasFile: true}, nil
+		return &Store{path: path, state: backup, hasFile: true, epoch: rand.Text()}, nil
 	}
 	if !errors.Is(backupErr, os.ErrNotExist) || !errors.Is(err, os.ErrNotExist) {
 		return nil, errors.Join(err, backupErr)
@@ -53,13 +55,13 @@ func Open(path, legacyPath string) (*Store, error) {
 	if legacyPath != "" {
 		state, err = readBoard(legacyPath)
 		if err == nil {
-			return &Store{path: path, state: state, hasFile: true}, nil
+			return &Store{path: path, state: state, hasFile: true, epoch: rand.Text()}, nil
 		}
 		if !errors.Is(err, os.ErrNotExist) {
 			return nil, err
 		}
 	}
-	return &Store{path: path, state: newBoard()}, nil
+	return &Store{path: path, state: newBoard(), epoch: rand.Text()}, nil
 }
 
 func readBoard(path string) (boardState, error) {
@@ -75,14 +77,7 @@ func readBoard(path string) (boardState, error) {
 	if len(contents) > maxArchiveSize {
 		return boardState{}, fmt.Errorf("%w: %q exceeds size limit", errBoardContents, path)
 	}
-	var state boardState
-	if bytes.HasPrefix(contents, []byte("PK\x03\x04")) {
-		state, err = decodeArchive(contents)
-	} else if len(contents) <= maxBoardSize {
-		state, err = decodeBoard(contents, true)
-	} else {
-		err = errors.New("JSON board exceeds size limit")
-	}
+	state, err := decodeBoardFile(contents)
 	if errors.Is(err, errBoardVersion) {
 		return state, fmt.Errorf("read %q: %w", path, err)
 	}
@@ -92,12 +87,23 @@ func readBoard(path string) (boardState, error) {
 	return state, nil
 }
 
+func decodeBoardFile(contents []byte) (boardState, error) {
+	if bytes.HasPrefix(contents, []byte("PK\x03\x04")) {
+		return decodeArchive(contents)
+	}
+	if len(contents) > maxBoardSize {
+		return boardState{}, ErrBoardTooLarge
+	}
+	return decodeBoard(contents, true)
+}
+
 func (board *Store) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	switch r.Method {
 	case http.MethodGet:
 		board.mu.Lock()
 		state := board.state
+		w.Header().Set(EpochHeader, board.epoch)
 		board.mu.Unlock()
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(state)

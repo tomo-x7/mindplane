@@ -177,6 +177,9 @@ func Run(args []string) error {
 	share.OnChatUpdate(chats.Notify)
 	defer share.Close()
 	share.RegisterOwner(mux)
+	store.RegisterRestore(mux, func(replace func() error) error {
+		return share.ReplaceBoard(func() error { return chats.ReplaceBoard(replace) })
+	})
 	web.Register(mux)
 	if native != nil {
 		native.Register(mux)

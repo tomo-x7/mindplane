@@ -8,7 +8,7 @@ export async function loadProvider(prefix = '') {
   return { enabled: false, cancel: false }
 }
 
-export function connectChats(hasChat, visibleChats, applyState, prefix = '') {
+export function connectChats(hasChat, visibleChats, applyState, prefix = '', lifecycle = {}) {
   const root = `${prefix}/api/chats`
   const versions = new Map()
   const refreshes = new Map()
@@ -56,16 +56,23 @@ export function connectChats(hasChat, visibleChats, applyState, prefix = '') {
     } catch {
       return
     }
-    if (typeof id === 'string') refresh(id)
+    if (id === '') lifecycle.boardReplaced?.()
+    else if (typeof id === 'string') refresh(id)
   })
 
   async function submit(id, submission, text) {
     const epoch = generation
+    const headers = { 'Content-Type': 'application/json' }
+    if (lifecycle.boardEpoch) headers['X-Mindplane-Board-Epoch'] = lifecycle.boardEpoch
     const response = await fetch(`${root}/${encodeURIComponent(id)}/turns`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers,
       body: JSON.stringify({ id: submission, text }),
     })
+    if (response.status === 412) {
+      lifecycle.boardReplaced?.()
+      throw new Error('ボードを再読み込みしてから送信してください')
+    }
     if (response.status === 409) {
       refresh(id)
       throw new Error('このチャットではすでに応答を生成しています')

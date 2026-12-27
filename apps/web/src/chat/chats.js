@@ -253,7 +253,7 @@ export function composer(provider, send, stop, approve, resumeQueue) {
   return { box, update }
 }
 
-export function setupChats(chats, views, cards, context, changed, flush, provider, extract) {
+export function setupChats(chats, views, cards, context, changed, flush, provider, extract, lifecycle) {
   const sidebar = document.querySelector('#chat-panel')
   const toggle = document.querySelector('#toggle-chats')
   const list = document.querySelector('#chat-list')
@@ -279,7 +279,7 @@ export function setupChats(chats, views, cards, context, changed, flush, provide
       }
       context.scheduleRefresh()
       cards.scheduleLayout()
-    },
+    }, '', lifecycle,
   )
 
   function showSidebar(open) {

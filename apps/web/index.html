@@ -220,6 +220,12 @@
       <p id="diagnostics-board"></p>
       <p id="diagnostics-network"></p>
       <a id="download-recovery" href="/api/board/backup" download hidden>直前の保存版をダウンロード</a>
+      <button id="restore-recovery" type="button" hidden>直前の保存版を復元</button>
+      <form id="import-board-form">
+        <label for="import-board-file">取り込むボードファイル</label>
+        <input id="import-board-file" name="archive" type="file" accept=".mindplane,.zip,.json" required>
+        <button type="submit">ボードを取り込む</button>
+      </form>
       <h3>AI 実行履歴</h3>
       <ol class="device-list" id="diagnostics-ai"></ol>
       <p role="alert" class="chat-error" hidden></p>

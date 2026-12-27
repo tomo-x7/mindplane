@@ -83,7 +83,7 @@ func (service *Service) start(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid submission ID or message length", http.StatusBadRequest)
 		return
 	}
-	state, err := service.submit(r.PathValue("chat"), submission.ID, submission.Text)
+	state, err := service.submit(r.PathValue("chat"), submission.ID, submission.Text, r.Header.Get(board.EpochHeader))
 	if err != nil {
 		chatError(w, err)
 		return
@@ -189,6 +189,8 @@ func chatError(w http.ResponseWriter, err error) {
 		http.Error(w, "chat or turn not found", http.StatusNotFound)
 	case errors.Is(err, board.ErrChatReadOnly):
 		http.Error(w, "chat belongs to another participant", http.StatusForbidden)
+	case errors.Is(err, board.ErrBoardReplaced):
+		http.Error(w, err.Error(), http.StatusPreconditionFailed)
 	case errors.Is(err, errBusy), errors.Is(err, board.ErrTurnActive):
 		http.Error(w, "chat already has an active turn", http.StatusConflict)
 	case errors.Is(err, errCapacity):

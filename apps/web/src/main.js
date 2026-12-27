@@ -44,10 +44,12 @@ async function openBoard(guest) {
   const viewer = guest?.role === 'viewer'
   showStatus('ボードを読み込み中', 'pending')
   let initial
+  let boardEpoch
   const loadingProvider = guest && !guest.prefix ? Promise.resolve({ enabled: false }) : loadProvider(guest?.prefix)
   try {
     const response = await readBoard()
     if (!response.ok) throw new Error('Could not load board')
+    boardEpoch = response.headers.get('X-Mindplane-Board-Epoch')
     initial = await response.json()
   } catch {
     showStatus('ボードを読み込めませんでした', 'error', () => openBoard(guest))
@@ -78,6 +80,13 @@ async function openBoard(guest) {
   let inFlight
   let conflict = false
   let timer
+
+  function boardReplaced() {
+    conflict = true
+    clearTimeout(timer)
+    editor.setReadonly(true)
+    showStatus('ボードを再読み込みしてください', 'error', () => location.reload())
+  }
 
   function save() {
     if (inFlight) return inFlight
@@ -157,6 +166,10 @@ async function openBoard(guest) {
     try {
       const response = await readBoard()
       if (!response.ok) throw new Error('Board snapshot unavailable')
+      if (!guest && response.headers.get('X-Mindplane-Board-Epoch') !== boardEpoch) {
+        boardReplaced()
+        return false
+      }
       const remote = await response.json()
       const merged = mergeToolEdit(base, localSnapshot(), remote, guest)
       if (!merged) {
@@ -273,11 +286,11 @@ async function openBoard(guest) {
       watchHTTPS()
     }
   } else {
-    syncChats = setupChats(initial.chats, initial.views, cards, context, changed, flush, provider, extract)
+    syncChats = setupChats(initial.chats, initial.views, cards, context, changed, flush, provider, extract, { boardEpoch, boardReplaced })
     setupSharing((incoming) => receiveRevision(incoming, 'guest'))
     setupJoinAI(flush)
     setupProviders(flush)
-    setupDiagnostics()
+    setupDiagnostics(flush, () => revision)
     setupReleases(flush)
     setupNativeReleases(flush)
   }

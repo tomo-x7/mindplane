@@ -143,7 +143,7 @@ func (service *Service) stateLocked(id string) (chatState, error) {
 	return state, nil
 }
 
-func (service *Service) submit(chatID, turnID, text string) (chatState, error) {
+func (service *Service) submit(chatID, turnID, text, epoch string) (chatState, error) {
 	service.mu.Lock()
 	defer service.mu.Unlock()
 
@@ -151,6 +151,9 @@ func (service *Service) submit(chatID, turnID, text string) (chatState, error) {
 	case <-service.done:
 		return chatState{}, errStopping
 	default:
+	}
+	if store, ok := service.board.(interface{ Epoch() string }); ok && epoch != "" && store.Epoch() != epoch {
+		return chatState{}, board.ErrBoardReplaced
 	}
 	provider := service.provider
 	if active := service.running[chatID]; active != nil || len(service.queues[chatID]) != 0 {
