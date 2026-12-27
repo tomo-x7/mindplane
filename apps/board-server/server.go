@@ -51,8 +51,8 @@ func Run(args []string) error {
 	boardPath := flags.String("board", defaultBoardPath, "board state file")
 	aiConfig := flags.String("ai-config", "", "path to a trusted local AI provider configuration")
 	aiProviders := flags.String("ai-providers", "", "directory of trusted local AI provider JSON configurations")
-	boardMCP := flags.Bool("board-mcp", false, "grant each AI turn board read and pointer tools")
-	boardWrites := flags.Bool("board-mcp-write", false, "allow AI to save board edits via MCP")
+	boardMCP := flags.Bool("board-mcp", true, "grant AI turns scoped access to board tools")
+	boardWrites := flags.Bool("board-mcp-write", true, "allow AI to save board edits via MCP")
 	peerEnabled := flags.Bool("webrtc", false, "allow guests to use a WebRTC data channel")
 	stun := flags.String("stun", "", "comma-separated STUN URLs for WebRTC")
 	turn := flags.String("turn", "", "comma-separated TURN URLs for WebRTC")
@@ -126,7 +126,7 @@ func Run(args []string) error {
 		return err
 	}
 	catalog, err := openBoards(*boardPath, legacyPath, boardOptions{
-		gate: gate, web: web, secure: policy.secure, tools: *boardMCP || *boardWrites, writes: *boardWrites,
+		gate: gate, web: web, secure: policy.secure, tools: *boardMCP, writes: *boardWrites,
 		peer: *peerEnabled || *signaling != "", signaling: *signaling, guestWeb: *guestWeb,
 		signalCreateToken: os.Getenv("MINDPLANE_SIGNAL_CREATE_TOKEN"),
 		ice: peerboard.ICEOptions{
@@ -145,7 +145,7 @@ func Run(args []string) error {
 	routes := http.NewServeMux()
 	gate.Register(owner)
 	catalog.register(owner, routes)
-	joining := joinai.New(catalog.currentProvider, *boardMCP || *boardWrites, *boardWrites)
+	joining := joinai.New(catalog.currentProvider, *boardMCP, *boardWrites)
 	defer joining.Close()
 	joining.Register(owner)
 	registry.Register(owner, catalog.selectProvider)

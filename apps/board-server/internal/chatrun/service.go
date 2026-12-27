@@ -81,7 +81,7 @@ type Transcript interface {
 type Service struct {
 	board    Transcript
 	provider agent.Provider
-	grant    BoardToolGrant
+	tools    *BoardTools
 	limit    *RunLimit
 	native   nativeSessions
 
@@ -100,7 +100,10 @@ type Service struct {
 
 type RunLimit struct{ slots chan struct{} }
 
-type BoardToolGrant func(observe func([]agent.BoardPoint)) (agent.MCPConnection, func(), error)
+type BoardTools struct {
+	Grant    func(observe func([]agent.BoardPoint)) (agent.MCPConnection, func(), error)
+	Writable bool
+}
 
 func NewRunLimit() *RunLimit { return &RunLimit{slots: make(chan struct{}, maxActive)} }
 
@@ -115,13 +118,13 @@ func (limit *RunLimit) acquire() bool {
 
 func (limit *RunLimit) release() { <-limit.slots }
 
-func New(store Transcript, provider agent.Provider, grant BoardToolGrant) *Service {
-	return NewWithLimit(store, provider, grant, NewRunLimit())
+func New(store Transcript, provider agent.Provider, tools *BoardTools) *Service {
+	return NewWithLimit(store, provider, tools, NewRunLimit())
 }
 
-func NewWithLimit(store Transcript, provider agent.Provider, grant BoardToolGrant, limit *RunLimit) *Service {
+func NewWithLimit(store Transcript, provider agent.Provider, tools *BoardTools, limit *RunLimit) *Service {
 	return &Service{
-		board: store, provider: provider, grant: grant, limit: limit, native: newNativeSessions(), running: make(map[string]*liveTurn),
+		board: store, provider: provider, tools: tools, limit: limit, native: newNativeSessions(), running: make(map[string]*liveTurn),
 		failed: make(map[string]turnState), watchers: make(map[chan string]struct{}), done: make(chan struct{}),
 		queues: make(map[string][]queuedTurn),
 	}
@@ -290,8 +293,8 @@ func (service *Service) resumeQueue(chatID string) (chatState, error) {
 func (service *Service) run(ctx context.Context, chatID string, entry *liveTurn, prompt string, provider agent.Provider) {
 	defer entry.cancel()
 	var tools *agent.MCPConnection
-	if service.grant != nil {
-		connection, revoke, err := service.grant(func(points []agent.BoardPoint) {
+	if service.tools != nil {
+		connection, revoke, err := service.tools.Grant(func(points []agent.BoardPoint) {
 			service.recordDrawing(ctx, chatID, entry, points)
 		})
 		if err != nil {

@@ -35,6 +35,7 @@ func (service *Service) info(w http.ResponseWriter, r *http.Request) {
 		Name       string `json:"name,omitempty"`
 		Cancel     bool   `json:"cancel"`
 		BoardTools bool   `json:"boardTools"`
+		BoardEdits bool   `json:"boardEdits"`
 	}{}
 	service.mu.Lock()
 	provider := service.provider
@@ -42,7 +43,9 @@ func (service *Service) info(w http.ResponseWriter, r *http.Request) {
 	if provider != nil {
 		info.Enabled, info.Name, info.Cancel = true, provider.Name(), true
 	}
-	info.BoardTools = service.grant != nil
+	if service.tools != nil {
+		info.BoardTools, info.BoardEdits = true, service.tools.Writable
+	}
 	writeJSON(w, http.StatusOK, info)
 }
 

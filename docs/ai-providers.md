@@ -12,7 +12,7 @@ Codex、Claude Code、および復元や分岐を通知する ACP プロバイ�
 
 ## Codex app-server
 
-**AI 設定** の **組み込みプロバイダーを管理** でログイン状態を確認できます。Codex は **Codex にログイン** から、OpenAI の認証ページでデバイスコードを入力します。ホストの CLI でも `codex login status` と `codex login --device-auth` を利用できます。
+**設定 → AI プロバイダー** の **組み込みプロバイダーを管理** でログイン状態を確認できます。Codex は **Codex にログイン** から、OpenAI の認証ページでデバイスコードを入力します。ホストの CLI でも `codex login status` と `codex login --device-auth` を利用できます。
 
 ```json
 {"type":"codex"}
@@ -38,13 +38,13 @@ ACP と Antigravity では、信頼済みのプロバイダー設定に `"approv
 
 ## Antigravity と Claude Code
 
-Antigravity は公式 CLI の ACP をサンドボックス付きで使用します。ホスト上で `agy login` を実行してから、次の設定で起動します。Web の **AI 設定** で公式 CLI のログイン状態を確認できます。[Antigravity ACP](https://antigravity.google/docs/ide/extensions/acp/)
+Antigravity は公式 CLI の ACP をサンドボックス付きで使用します。ホスト上で `agy login` を実行してから、次の設定で起動します。Web の **設定 → AI プロバイダー** で公式 CLI のログイン状態を確認できます。[Antigravity ACP](https://antigravity.google/docs/ide/extensions/acp/)
 
 ```json
 {"type":"antigravity"}
 ```
 
-Claude は公式の Claude Code CLI と stream-json を使用します。ホスト上で `claude auth login` を実行します。Web の **AI 設定** で公式 CLI のログイン状態を確認できます。組み込みファイル・端末ツールを無効にし、ボード MCP を有効にした場合だけ、このホストの MCP サーバーを接続します。[Claude Code CLI](https://code.claude.com/docs/en/cli-reference)
+Claude は公式の Claude Code CLI と stream-json を使用します。ホスト上で `claude auth login` を実行します。Web の **設定 → AI プロバイダー** で公式 CLI のログイン状態を確認できます。組み込みファイル・端末ツールを無効にし、ボード MCP が有効な場合は、このホストの MCP サーバーを接続します。[Claude Code CLI](https://code.claude.com/docs/en/cli-reference)
 
 ```json
 {"type":"claude"}
@@ -54,11 +54,11 @@ Claude は公式の Claude Code CLI と stream-json を使用します。ホス�
 
 ## MCP ボードツール
 
-添付したテキスト、Markdown、テキスト層のある PDF は、**コンテキストを追加** から AI の質問に含められます。MCP が使える AI は `mindplane_read_attachment` で、資料の利用可能な本文を続けて読めます。PDF のテキスト層は編集できるブラウザーで読み取り、本文をボードに保存します。画像だけの PDF には OCR が必要です。
+添付したテキスト、Markdown、テキスト層のある PDF は、**ボードの参照を追加** から AI の質問に含められます。MCP が使える AI は `mindplane_read_attachment` で、資料の利用可能な本文を続けて読めます。PDF のテキスト層は編集できるブラウザーで読み取り、本文をボードに保存します。画像だけの PDF には OCR が必要です。
 
-`-board-mcp` を付けると、各実行がボード内の検索、オブジェクト・会話・共有メモリの取得、一時的なレーザー描画、開いているボードのスクリーンショットを使えます。ACP ではプロバイダーが MCP HTTP の対応を通知した場合に接続します。
+通常起動で、AI はボード内の検索、図形や会話の参照、一時的なレーザー描画、開いているボードのスクリーンショットを使えます。ユーザーが編集を依頼すると、対応する AI は `mindplane_edit` で図形・フレーム・Mermaid の作成や編集、削除を行えます。ボードのリビジョンを照合してから保存し、直前の AI 編集はキャンバス右上から取り消せます。ACP ではプロバイダーが MCP HTTP の対応を通知した場合に接続します。
 
-`-board-mcp-write` はこれらに加えて、図形・フレーム・Mermaid の追加・編集・削除と共有メモリの変更を有効にします。ホストは編集前のリビジョンを照合し、ブラウザは競合しない描画を取り込みます。直前の AI 編集はボード上部のボタンから取り消せます。スクリーンショットには表示中の描画、カードのタイトル、描画済みの Mermaid が含まれます。
+読み取りを中心に使う場合は `-board-mcp-write=false`、ボードツールの接続を無効にする場合は `-board-mcp=false` を指定します。
 
 MCP はホストのループバックで待ち受け、実行ごとの短命の資格情報を確認します。実行終了時に資格情報を失効させ、一時的なレーザー描画はボードファイルへ保存しません。
 
@@ -70,7 +70,7 @@ ACP の検証用プロセスで応答、許可要求の取り消し、中断、�
 
 ## プロバイダーの切り替え
 
-**AI 設定** の **組み込みプロバイダーを管理** から Codex、Claude Code、Antigravity を登録・編集・削除できます。ホスト側に各公式 CLI を導入して認証します。Codex と Claude Code は既定モデルと選択可能なモデルを設定できます。
+**設定 → AI プロバイダー** の **組み込みプロバイダーを管理** から Codex、Claude Code、Antigravity を登録・編集・削除できます。ホスト側に各公式 CLI を導入して認証します。Codex と Claude Code は既定モデルと選択可能なモデルを設定できます。
 
 `-ai-providers` に指定したホストのディレクトリで、プロバイダーごとの JSON を管理できます。オーナーは **AI 設定** で利用可能な構成を選べます。切り替えは次の送信から適用され、進行中の応答は開始時の構成で続きます。選択はボードとは別の `ai-selection.json` に保存します。
 

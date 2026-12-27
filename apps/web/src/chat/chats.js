@@ -213,8 +213,10 @@ export function composer(provider, send, stop, approve, resumeQueue, steer, draf
       failed: 'AI の応答を取得できませんでした',
     }
     const problems = { save_failed: 'AI の応答を保存できませんでした', login_required: 'AI プロバイダーの認証を更新してください' }
+    const boardAccess = provider.boardEdits ? ' · ボード編集を許可' :
+      provider.boardTools ? ' · ボードの参照を許可' : ''
     status.textContent = turn?.approval ? 'オーナーの承認待ち' :
-      (problems[turn?.problem] ?? states[turn?.status] ?? (provider.enabled ? `${provider.name} 接続` : 'AI 未接続'))
+      (problems[turn?.problem] ?? states[turn?.status] ?? (provider.enabled ? `${provider.name}${boardAccess}` : 'AI 未接続'))
     if (turn?.approval?.id !== visibleApproval) {
       visibleApproval = turn?.approval?.id
       approvals.replaceChildren()

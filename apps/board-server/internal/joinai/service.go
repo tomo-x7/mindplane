@@ -89,7 +89,7 @@ func (service *Service) join(w http.ResponseWriter, r *http.Request) {
 	}
 	id := rand.Text()
 	var tools *boardtools.Host
-	var grant chatrun.BoardToolGrant
+	var toolAccess *chatrun.BoardTools
 	if service.tools {
 		tools, err = boardtools.OpenGuest(remote, service.writable)
 		if err != nil {
@@ -98,10 +98,10 @@ func (service *Service) join(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "guest board tools could not start", http.StatusInternalServerError)
 			return
 		}
-		grant = tools.GrantObserved
+		toolAccess = &chatrun.BoardTools{Grant: tools.GrantObserved, Writable: service.writable}
 	}
 	lifetime, done := context.WithDeadline(context.Background(), remote.info.Expires)
-	active := &session{remote: remote, chats: chatrun.New(remote, provider, grant), cancel: done, tools: tools}
+	active := &session{remote: remote, chats: chatrun.New(remote, provider, toolAccess), cancel: done, tools: tools}
 	if dir, err := os.MkdirTemp("", "mindplane-guest-sessions-"); err == nil {
 		active.dir = dir
 		active.chats.LoadNativeSessions(filepath.Join(dir, "ai-sessions.json"))

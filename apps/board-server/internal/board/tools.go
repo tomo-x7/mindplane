@@ -38,14 +38,17 @@ type ToolEdit struct {
 	Revision uint64   `json:"revision" jsonschema:"current revision returned by mindplane_search"`
 	Action   string   `json:"action" jsonschema:"create, update, delete, or memory"`
 	ID       string   `json:"id,omitempty" jsonschema:"existing object ID for update or delete"`
-	Kind     string   `json:"kind,omitempty" jsonschema:"frame, mermaid, rectangle, note, text, or arrow for create"`
+	Kind     string   `json:"kind,omitempty" jsonschema:"frame, mermaid, rectangle, ellipse, triangle, line, note, text, or arrow for create"`
 	Title    *string  `json:"title,omitempty"`
 	Text     *string  `json:"text,omitempty" jsonschema:"note or text content, or new shared memory for the memory action"`
 	Source   *string  `json:"source,omitempty" jsonschema:"Mermaid diagram source"`
 	X        *float64 `json:"x,omitempty"`
 	Y        *float64 `json:"y,omitempty"`
-	Width    *float64 `json:"width,omitempty" jsonschema:"frame/rectangle width or arrow horizontal offset"`
-	Height   *float64 `json:"height,omitempty" jsonschema:"frame/rectangle height or arrow vertical offset"`
+	Width    *float64 `json:"width,omitempty" jsonschema:"frame or geometric shape width, or line/arrow horizontal offset"`
+	Height   *float64 `json:"height,omitempty" jsonschema:"frame or geometric shape height, or line/arrow vertical offset"`
+	Color    *string  `json:"color,omitempty" jsonschema:"shape color: black, grey, light-violet, violet, blue, light-blue, yellow, orange, green, light-green, light-red, red"`
+	Fill     *string  `json:"fill,omitempty" jsonschema:"geometric shape fill: none, semi, solid, or pattern"`
+	Rotation *float64 `json:"rotation,omitempty" jsonschema:"shape rotation in radians"`
 }
 
 type ToolChange struct {
@@ -262,7 +265,7 @@ func createToolItem(state *boardState, id string, edit ToolEdit) error {
 		}
 		editObject(&object, edit)
 		state.Objects[id] = object
-	case "rectangle", "note", "text", "arrow":
+	case "rectangle", "ellipse", "triangle", "note", "text", "line", "arrow":
 		kind := edit.Kind
 		shape := toolShape{ID: id, TypeName: "shape", Type: kind, Props: map[string]any{
 			"color": "blue", "size": "m", "font": "sans", "scale": 1,
@@ -277,14 +280,14 @@ func createToolItem(state *boardState, id string, edit ToolEdit) error {
 		}
 		shape.Z++
 		switch kind {
-		case "rectangle":
+		case "rectangle", "ellipse", "triangle":
 			shape.Type = "geo"
-			maps.Copy(shape.Props, map[string]any{"geo": "rectangle", "w": 140.0, "h": 90.0, "dash": "solid", "fill": "none"})
+			maps.Copy(shape.Props, map[string]any{"geo": kind, "w": 140.0, "h": 90.0, "dash": "solid", "fill": "none"})
 		case "note":
 			shape.Props["color"] = "yellow"
 		case "text":
 			shape.Props["autosize"] = true
-		case "arrow":
+		case "line", "arrow":
 			maps.Copy(shape.Props, map[string]any{"dx": 140.0, "dy": 0.0, "bend": 0.0, "dash": "solid"})
 		}
 		return editDrawing(state, shape, nil, edit)
@@ -329,6 +332,26 @@ func editDrawing(state *boardState, shape toolShape, existing json.RawMessage, e
 	if !(position{shape.X, shape.Y}).valid() {
 		return errors.New("invalid drawing coordinates")
 	}
+	if edit.Rotation != nil {
+		if math.Abs(*edit.Rotation) > 2*math.Pi {
+			return errors.New("invalid drawing rotation")
+		}
+		shape.Rot = *edit.Rotation
+	}
+	if edit.Color != nil {
+		colors := []string{"black", "grey", "light-violet", "violet", "blue", "light-blue",
+			"yellow", "orange", "green", "light-green", "light-red", "red"}
+		if shape.Type == "image" || !slices.Contains(colors, *edit.Color) {
+			return errors.New("invalid drawing color")
+		}
+		shape.Props["color"] = *edit.Color
+	}
+	if edit.Fill != nil {
+		if shape.Type != "geo" || !slices.Contains([]string{"none", "semi", "solid", "pattern"}, *edit.Fill) {
+			return errors.New("invalid geometric shape fill")
+		}
+		shape.Props["fill"] = *edit.Fill
+	}
 	if edit.Text != nil {
 		if len(*edit.Text) > 24<<10 || (shape.Type != "text" && shape.Type != "note") {
 			return errors.New("invalid text edit")
@@ -350,7 +373,7 @@ func editDrawing(state *boardState, shape toolShape, existing json.RawMessage, e
 			for key, val := range map[string]*float64{"dx": edit.Width, "dy": edit.Height} {
 				if val != nil {
 					if math.Abs(*val) > 4000 {
-						return errors.New("invalid arrow offset")
+						return errors.New("invalid line or arrow offset")
 					}
 					shape.Props[key] = *val
 				}
@@ -372,6 +395,9 @@ func editDrawing(state *boardState, shape toolShape, existing json.RawMessage, e
 		}
 		fields["x"], _ = json.Marshal(shape.X)
 		fields["y"], _ = json.Marshal(shape.Y)
+		if edit.Rotation != nil {
+			fields["rot"], _ = json.Marshal(shape.Rot)
+		}
 		fields["props"], _ = json.Marshal(shape.Props)
 		data, err = json.Marshal(fields)
 	}

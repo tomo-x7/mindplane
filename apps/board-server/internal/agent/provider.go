@@ -30,8 +30,9 @@ type Provider interface {
 
 // MCPConnection grants one turn access to the local board tools.
 type MCPConnection struct {
-	URL   string
-	Token string
+	URL     string
+	Token   string
+	CanEdit bool
 }
 
 type BoardPoint struct {
@@ -260,5 +261,9 @@ func instructionsFor(tools *MCPConnection) string {
 	if tools == nil {
 		return chatInstructions
 	}
-	return "You are assisting with a Mindplane board conversation. Answer the user in text. Use only the authorized Mindplane board tools when useful. Do not run commands, read local files, or browse."
+	const boardInstructions = "You are assisting with a Mindplane board conversation. Use only the authorized Mindplane board tools. Do not run commands, read local files, or browse. Use mindplane_search and mindplane_get for board items. Use mindplane_screenshot when available and visual layout matters."
+	if !tools.CanEdit {
+		return boardInstructions + " Board access is read-only. Explain that limitation if the user asks you to edit."
+	}
+	return boardInstructions + " When the user asks you to edit or draw on the board, perform the requested work with mindplane_edit. Read the current board revision and the target items first. Use the revision returned by each successful edit for the next edit. If the revision changes, read the affected board items again. Only edit when asked, and only report changes confirmed by a successful tool result."
 }

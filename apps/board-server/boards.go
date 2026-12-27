@@ -79,16 +79,16 @@ func openBoardRuntime(path, legacy, scope string, params boardOptions, provider 
 			app.close(context.Background())
 		}
 	}()
-	var grant chatrun.BoardToolGrant
+	var tools *chatrun.BoardTools
 	if params.tools {
 		app.tools, err = boardtools.Open(store, params.writes)
 		if err != nil {
 			return nil, err
 		}
-		grant = app.tools.GrantObserved
+		tools = &chatrun.BoardTools{Grant: app.tools.GrantObserved, Writable: params.writes}
 		app.tools.Register(app.owner)
 	}
-	app.chats = chatrun.NewWithLimit(store, provider, grant, params.aiLimit)
+	app.chats = chatrun.NewWithLimit(store, provider, tools, params.aiLimit)
 	app.chats.LoadNativeSessions(filepath.Join(filepath.Dir(path), "ai-sessions.json"))
 	app.chats.Register(app.owner)
 	app.share = guestshare.NewAt(store, params.secure, scope)

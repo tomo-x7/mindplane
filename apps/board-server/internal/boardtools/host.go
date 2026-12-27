@@ -146,7 +146,7 @@ func (host *Host) GrantObserved(observe func([]agent.BoardPoint)) (agent.MCPConn
 		host.leases[token] = access
 		host.mu.Unlock()
 	}
-	return agent.MCPConnection{URL: "http://" + host.address + "/mcp", Token: token}, func() {
+	return agent.MCPConnection{URL: "http://" + host.address + "/mcp", Token: token, CanEdit: host.writable}, func() {
 		host.mu.Lock()
 		defer host.mu.Unlock()
 		access.live = false
@@ -257,7 +257,7 @@ func (host *Host) addTools(server *mcp.Server) {
 	}
 	if host.writable {
 		mcp.AddTool(server, &mcp.Tool{
-			Name: "mindplane_edit", Description: "Apply one authorized edit at the revision from mindplane_search. Creates, moves, edits or removes an item, or replaces shared memory. Use title for frames/charts, source for Mermaid, text for notes/memory.",
+			Name: "mindplane_edit", Description: "Apply one authorized edit using the current revision from mindplane_search or the previous edit result. Create or edit shapes in board coordinates, update a frame or Mermaid diagram, or delete an item. Use title for frames/charts, source for Mermaid, and text for notes or shared memory.",
 		}, func(ctx context.Context, _ *mcp.CallToolRequest, args board.ToolEdit) (*mcp.CallToolResult, board.ToolChange, error) {
 			host.mu.Lock()
 			defer host.mu.Unlock()
