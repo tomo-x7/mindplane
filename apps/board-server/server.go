@@ -120,9 +120,6 @@ func Run(args []string) error {
 	var tools *boardtools.Host
 	var grant func() (agent.MCPConnection, func(), error)
 	if *boardMCP || *boardWrites {
-		if provider == nil && *aiProviders == "" && *aiConfig == "" {
-			return errors.New("board MCP requires an AI provider configuration")
-		}
 		tools, err = boardtools.Open(store, *boardWrites)
 		if err != nil {
 			return err

@@ -173,6 +173,28 @@
         <p role="alert" class="chat-error" hidden></p>
         <button type="submit" class="primary-button">適用</button>
       </form>
+      <details id="managed-provider-settings">
+        <summary>組み込みプロバイダーを管理</summary>
+        <form id="managed-provider-form">
+          <label for="managed-provider-kind">登録するプロバイダー</label>
+          <select id="managed-provider-kind" name="kind">
+            <option value="codex">Codex</option>
+            <option value="claude">Claude</option>
+            <option value="antigravity">Antigravity</option>
+          </select>
+          <fieldset id="managed-provider-models">
+            <label for="managed-provider-default">既定モデル</label>
+            <input id="managed-provider-default" name="model" maxlength="128" autocomplete="off">
+            <label for="managed-provider-list">選択できるモデル（1行に1つ）</label>
+            <textarea id="managed-provider-list" name="models" rows="3" maxlength="4128"></textarea>
+          </fieldset>
+          <p id="managed-provider-status" role="status"></p>
+          <div class="dialog-header">
+            <button type="submit">登録</button>
+            <button id="managed-provider-remove" type="button" hidden>登録を削除</button>
+          </div>
+        </form>
+      </details>
     </dialog>
     <dialog id="web-release-dialog" aria-labelledby="web-release-title">
       <form>

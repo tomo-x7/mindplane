@@ -502,3 +502,13 @@ dialog select {
   padding: 0;
   border: 0;
 }
+
+#managed-provider-models:not([hidden]) {
+  display: grid;
+  gap: .45rem;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+#managed-provider-settings { margin-block-start: .8rem; }

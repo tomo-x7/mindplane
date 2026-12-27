@@ -82,6 +82,10 @@ func load(path string, resolveRelease func(string) (string, error)) (Provider, e
 	if err := decoder.Decode(&trailing); err != io.EOF {
 		return nil, errors.New("AI configuration must be one JSON object")
 	}
+	return buildProvider(settings, resolveRelease)
+}
+
+func buildProvider(settings config, resolveRelease func(string) (string, error)) (Provider, error) {
 	if settings.Release != "" && (settings.Command != "" || resolveRelease == nil) {
 		return nil, errors.New("a managed AI release needs the native release directory and cannot specify command")
 	}
@@ -139,7 +143,7 @@ func load(path string, resolveRelease func(string) (string, error)) (Provider, e
 		}
 		return &stdioProvider{config: settings, resolveRelease: resolveRelease}, nil
 	}
-	path, err = exec.LookPath(settings.Command)
+	path, err := exec.LookPath(settings.Command)
 	if err != nil {
 		return nil, fmt.Errorf("locate AI executable: %w", err)
 	}
