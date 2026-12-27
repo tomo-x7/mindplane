@@ -3,7 +3,7 @@ export function setupDisclosure(details) {
   const summary = details.querySelector('summary')
   document.addEventListener('pointerdown', (event) => {
     if (!details.contains(event.target)) details.open = false
-  })
+  }, { capture: true })
   details.addEventListener('keydown', (event) => {
     if (event.key !== 'Escape' || !details.open) return
     event.preventDefault()

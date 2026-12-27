@@ -138,55 +138,73 @@ main {
 }
 
 #canvas-tools {
-  position: absolute;
-  z-index: 39;
-  inset: auto auto 3.6rem 50%;
-  transform: translateX(-50%);
   display: flex;
+  flex: none;
   align-items: center;
-  gap: .15rem;
-  padding: .2rem .3rem;
-  border: 1px solid #e1dfd5;
-  border-radius: .65rem;
-  background: #fdfcf9;
-  box-shadow: 0 2px 8px #293d3414;
+  gap: 2px;
+  padding-inline-start: 4px;
+  border-inline-start: 1px solid var(--qd-border, #e1dfd5);
   white-space: nowrap;
 }
 
 #canvas-tools button, #canvas-insert summary {
-  display: block;
-  border: 1px solid transparent;
-  border-radius: .42rem;
-  padding: .35rem .45rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: .22rem;
+  width: auto;
+  min-width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: .5rem;
+  padding: 0 .4rem;
   background: transparent;
-  color: #293d34;
+  color: var(--qd-ink, #293d34);
   font: inherit;
   font-size: .75rem;
   cursor: pointer;
 }
 
+#canvas-insert { position: relative; }
 #canvas-insert summary { list-style: none; }
 #canvas-insert summary::-webkit-details-marker { display: none; }
-#canvas-insert[open] summary, #canvas-tools button:hover, #canvas-insert summary:hover { background: #e9eee6; }
+#canvas-insert[open] summary, #canvas-tools button:hover, #canvas-insert summary:hover {
+  background: var(--qd-hover, #e9eee6);
+}
 #canvas-tools button:disabled { opacity: .55; cursor: default; }
-#canvas-insert { position: relative; }
+.canvas-tool-icon { font-size: 1rem; line-height: 1; }
+
 .canvas-insert-items {
   position: absolute;
-  inset: auto auto calc(100% + .45rem) 0;
+  inset: auto 0 calc(100% + .65rem) auto;
   display: grid;
   min-width: 9rem;
   padding: .25rem;
-  border: 1px solid #e1dfd5;
-  border-radius: .55rem;
-  background: #fdfcf9;
+  border: 1px solid var(--qd-border, #e1dfd5);
+  border-radius: .7rem;
+  background: var(--qd-pop-bg, #fdfcf9);
   box-shadow: 0 3px 12px #293d3421;
 }
-.canvas-insert-items button { text-align: start; }
-#canvas-tools[data-viewer="true"] { inset-block-end: .8rem; }
+#canvas-tools .canvas-insert-items button { justify-content: flex-start; }
 
-@media (max-width: 410px) {
-  #canvas-tools { gap: 0; padding-inline: .1rem; }
-  #canvas-tools button, #canvas-insert summary { padding-inline: .3rem; font-size: .7rem; }
+#canvas-tools[data-viewer="true"] {
+  position: absolute;
+  z-index: 39;
+  inset: auto auto 10px 50%;
+  transform: translateX(-50%);
+  padding: 5px 7px;
+  border: 1px solid #e1dfd5;
+  border-radius: 999px;
+  background: #fdfcf9;
+  box-shadow: 0 2px 8px #293d3414;
+}
+
+@media (max-width: 620px) {
+  .canvas-tool-label { display: none; }
+}
+
+@container (max-width: 900px) {
+  #board .qd-watermark { bottom: 58px; }
 }
 
 .shared-pointers {

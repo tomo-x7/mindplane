@@ -69,11 +69,13 @@ async function openBoard(guest) {
 
   const store = new Store()
   store.loadSnapshot(initial.drawing)
+  const canvasTools = document.querySelector('#canvas-tools')
   const { editor } = createQuickdraw({
     container: document.querySelector('#board'),
     store,
     grid: 'dots',
     readonly: viewer,
+    dockAccessory: viewer ? undefined : canvasTools,
   })
   if (viewer) editor.setTool('hand')
   showStatus(viewer ? '閲覧中' : '保存済み', 'saved')
@@ -420,7 +422,6 @@ async function openBoard(guest) {
     })
   }
   cards.fit()
-  const canvasTools = document.querySelector('#canvas-tools')
   const insert = document.querySelector('#canvas-insert')
   const addChat = document.querySelector('#add-canvas-chat')
   canvasTools.dataset.viewer = String(viewer)

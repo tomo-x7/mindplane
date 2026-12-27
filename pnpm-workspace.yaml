@@ -2,3 +2,5 @@ packages:
   - apps/web
   - experiments/canvas-sdk
   - services/signaling
+patchedDependencies:
+  '@quickdrawjs/core@0.3.0': patches/@quickdrawjs__core@0.3.0.patch

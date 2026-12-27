@@ -53,16 +53,16 @@
           </div>
           <div id="canvas-tools" role="group" aria-label="キャンバスの追加と表示" hidden>
             <details id="canvas-insert">
-              <summary>＋ 追加</summary>
+              <summary aria-label="キャンバスに追加" title="キャンバスに追加"><span class="canvas-tool-icon" aria-hidden="true">＋</span><span class="canvas-tool-label">追加</span></summary>
               <div class="canvas-insert-items">
                 <button id="add-frame" type="button">フレーム</button>
                 <button id="add-chart" type="button">Mermaid 図</button>
                 <button id="add-attachment" type="button" hidden>資料を添付</button>
               </div>
             </details>
-            <button id="add-canvas-chat" type="button" aria-label="AI チャットを追加" hidden><span aria-hidden="true">✦</span> AI チャット</button>
+            <button id="add-canvas-chat" type="button" aria-label="AI チャットを追加" title="AI チャットを追加" hidden><span class="canvas-tool-icon" aria-hidden="true">✦</span><span class="canvas-tool-label">AI チャット</span></button>
             <button id="guest-laser" type="button" aria-pressed="false" hidden>レーザー</button>
-            <button id="zoom-to-content" type="button">全体を表示</button>
+            <button id="zoom-to-content" type="button" aria-label="全体を表示" title="全体を表示"><span class="canvas-tool-icon" aria-hidden="true">⛶</span></button>
           </div>
         </div>
       </main>
