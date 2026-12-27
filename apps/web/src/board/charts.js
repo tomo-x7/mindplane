@@ -121,11 +121,13 @@ export function setupCharts(objects, cards, changed, readOnly = false) {
     const renderedChart = { object, handle, frame, status, started: false, source: object.source }
     rendered.set(object.id, renderedChart)
     handle.textContent = object.title
-    cards.mount(object.id, article, object, readOnly ? null : handle, changed, (visible) => {
-      if (visible && !renderedChart.started) {
-        renderedChart.started = true
-        render(object)
-      }
+    cards.mount(object.id, article, object, readOnly ? null : handle, changed, {
+      onVisibility(visible) {
+        if (visible && !renderedChart.started) {
+          renderedChart.started = true
+          render(object)
+        }
+      },
     })
   }
 

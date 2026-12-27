@@ -8,6 +8,8 @@
   },
   "dependencies": {
     "@quickdrawjs/core": "0.3.0",
+    "dompurify": "3.5.2",
+    "marked": "16.4.2",
     "mermaid": "13.0.0",
     "pdfjs-dist": "5.4.624",
     "qrcode": "1.5.4"

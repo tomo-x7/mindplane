@@ -25,6 +25,7 @@ export function canvasCards(editor, layer) {
       card.visible = visible
       card.onVisibility?.(visible)
     }
+    card.onLayout?.(visible, width * zoom)
   }
 
   function scheduleLayout() {
@@ -75,8 +76,8 @@ export function canvasCards(editor, layer) {
     return editor.screenToPage(x - rect.left, y - rect.top)
   }
 
-  function mount(id, element, position, handle, savePosition, onVisibility) {
-    const card = { element, position, onVisibility }
+  function mount(id, element, position, handle, savePosition, { onVisibility, onLayout } = {}) {
+    const card = { element, position, onVisibility, onLayout }
     cards.set(id, card)
     layer.append(element)
     updatePosition(card)

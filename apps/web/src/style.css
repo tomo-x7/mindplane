@@ -659,13 +659,52 @@ dialog .primary-button:disabled { opacity: .6; }
 
 .attachment-card { width: 285px; }
 .attachment-card strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.attachment-card > div {
+.attachment-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: .4rem;
-  padding: .45rem;
-  font-size: .8rem;
+  gap: .25rem;
+  padding: .37rem;
+  font-size: .72rem;
+}
+.attachment-actions > span { margin-inline-end: auto; color: #526259; }
+.attachment-actions button { padding: .3rem .35rem; }
+
+.attachment-preview {
+  border-top: 1px solid #e2e9e0;
+  background: #fdfcf9;
+}
+.attachment-preview-content {
+  max-height: 236px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-x pan-y;
+  padding: .55rem .6rem;
+  color: #293d34;
+  font-size: .77rem;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.attachment-preview-content canvas { display: block; width: 100%; height: auto; }
+.attachment-preview-content pre, .attachment-preview-content code {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: .73rem;
+}
+.attachment-preview-content > :first-child { margin-top: 0; }
+.attachment-preview-content > :last-child { margin-bottom: 0; }
+.attachment-preview-content blockquote {
+  margin-inline: 0;
+  padding-inline-start: .55rem;
+  border-inline-start: 2px solid #c4d3c4;
+}
+.attachment-preview-content :is(th, td) { padding: .13rem .25rem; border: 1px solid #e2e9e0; }
+.attachment-preview-note {
+  margin: 0;
+  padding: .3rem .6rem;
+  border-top: 1px solid #e2e9e0;
+  color: #526259;
+  font-size: .7rem;
 }
 
 .frame-card input {

@@ -1,4 +1,5 @@
 import { MiB, maxAttachmentMiB } from './limits.js'
+import { attachmentBytes, attachmentPreview } from './attachment-preview.js'
 
 const maxAttachmentBytes = maxAttachmentMiB * MiB
 const width = 285
@@ -10,9 +11,9 @@ const formats = {
 }
 
 async function pdfText(data) {
-  const { extractPdfText } = await import('./pdf-text.js')
+  const { extractPdfText } = await import('./pdf-document.js')
   return extractPdfText(typeof data === 'string'
-    ? Uint8Array.from(atob(data), (byte) => byte.charCodeAt(0))
+    ? attachmentBytes(data)
     : data)
 }
 
@@ -45,17 +46,22 @@ async function attachmentFromFile(file) {
   return { format, data }
 }
 
-function downloadAttachment(object) {
+function openAttachment(object, download) {
   const { format, data } = object.attachment
-  const bytes = Uint8Array.from(atob(data), (byte) => byte.charCodeAt(0))
-  const url = URL.createObjectURL(new Blob([bytes], { type: formats[format].mime }))
+  // Markdown and text are opened as plain text, with no executable content.
+  const type = download ? formats[format].mime : format === 'pdf' ? 'application/pdf' : 'text/plain;charset=utf-8'
+  const url = URL.createObjectURL(new Blob([attachmentBytes(data)], { type }))
   const link = document.createElement('a')
   link.href = url
-  link.download = object.title
+  if (download) link.download = object.title
+  else {
+    link.target = '_blank'
+    link.rel = 'noopener'
+  }
   document.body.append(link)
   link.click()
   link.remove()
-  setTimeout(() => URL.revokeObjectURL(url), 15000)
+  setTimeout(() => URL.revokeObjectURL(url), 60000)
 }
 
 export function setupAttachments({ objects, cards, changed, editable, readOnly, fits }) {
@@ -103,16 +109,26 @@ export function setupAttachments({ objects, cards, changed, editable, readOnly, 
     if (!readOnly) header.append(handle)
     header.append(title)
     const actions = document.createElement('div')
+    actions.className = 'attachment-actions'
+    const preview = attachmentPreview(object.id, cards.scheduleLayout)
     const format = document.createElement('span')
     const download = document.createElement('button')
     download.type = 'button'
-    download.textContent = 'ダウンロード'
-    download.addEventListener('click', () => downloadAttachment(object))
-    actions.append(format, download)
+    download.textContent = '保存'
+    download.title = 'ダウンロード'
+    download.addEventListener('click', () => openAttachment(object, true))
+    const openTab = document.createElement('button')
+    openTab.type = 'button'
+    openTab.textContent = '別タブ'
+    openTab.title = '別タブで開く'
+    openTab.addEventListener('click', () => openAttachment(object, false))
+    actions.append(format, preview.toggle, openTab, download)
     if (!readOnly) {
       const remove = document.createElement('button')
       remove.type = 'button'
-      remove.textContent = '資料を削除'
+      remove.textContent = '削除'
+      remove.title = '資料を削除'
+      remove.setAttribute('aria-label', '資料を削除')
       remove.addEventListener('click', () => {
         if (!editable()) return
         delete objects[object.id]
@@ -121,14 +137,15 @@ export function setupAttachments({ objects, cards, changed, editable, readOnly, 
       })
       actions.append(remove)
     }
-    card.append(header, actions)
-    cards.mount(object.id, card, object, readOnly ? null : handle, changed)
-    mounted.set(object.id, { object, title, format, download })
+    card.append(header, actions, preview.element)
+    cards.mount(object.id, card, object, readOnly ? null : handle, changed, { onLayout: preview.onLayout })
+    mounted.set(object.id, { object, card, title, format, download, openTab, preview })
   }
 
   function sync() {
-    for (const [id, { object }] of mounted) {
+    for (const [id, { object, preview }] of mounted) {
       if (objects[id] === object) continue
+      preview.dispose()
       cards.remove(id)
       mounted.delete(id)
     }
@@ -140,6 +157,8 @@ export function setupAttachments({ objects, cards, changed, editable, readOnly, 
       view.title.title = object.title
       view.format.textContent = formats[object.attachment.format].label
       view.download.setAttribute('aria-label', `${object.title} をダウンロード`)
+      view.openTab.setAttribute('aria-label', `${object.title} を別タブで開く`)
+      view.preview.setFile(object.attachment, object.title)
     }
     cards.scheduleLayout()
     if (!readOnly) setTimeout(indexExisting, 0)
@@ -167,7 +186,8 @@ export function setupAttachments({ objects, cards, changed, editable, readOnly, 
       const column = Object.values(objects).filter((card) => card.type === 'attachment' && Math.abs(card.x - x) < width)
       let top = y
       for (const card of column.sort((left, right) => left.y - right.y)) {
-        if (top < card.y + height && top + height > card.y) top = card.y + height + 12
+        const bottom = card.y + (mounted.get(card.id)?.card.offsetHeight || height)
+        if (top < bottom && top + height > card.y) top = bottom + 12
       }
       const object = { id, type: 'attachment', title: file.name, x, y: top, attachment }
       if (!fits(id, object)) throw new Error('ボードの保存上限を超えるため添付できません')

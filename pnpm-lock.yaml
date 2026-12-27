@@ -13,6 +13,12 @@ importers:
       '@quickdrawjs/core':
         specifier: 0.3.0
         version: 0.3.0
+      dompurify:
+        specifier: 3.5.2
+        version: 3.5.2
+      marked:
+        specifier: 16.4.2
+        version: 16.4.2
       mermaid:
         specifier: 13.0.0
         version: 13.0.0
