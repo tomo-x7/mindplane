@@ -89,16 +89,16 @@ func (provider *stdioProvider) codex(ctx context.Context, conn *rpc, dir, prompt
 	if err != nil {
 		return err
 	}
-	configuration := map[string]any{"web_search": "disabled"}
+	servers := make(map[string]any)
 	if tools != nil {
-		configuration["mcp_servers.mindplane"] = map[string]any{
+		servers["mindplane"] = map[string]any{
 			"url": tools.URL, "http_headers": map[string]string{"Authorization": "Bearer " + tools.Token},
 		}
 	}
 	params := map[string]any{
 		"cwd": dir, "sandbox": "read-only", "approvalPolicy": "never", "ephemeral": true,
 		"developerInstructions": instructionsFor(tools),
-		"config":                map[string]any{"web_search": "disabled"},
+		"config":                map[string]any{"web_search": "disabled", "mcp_servers": servers},
 	}
 	if provider.Model != "" {
 		params["model"] = provider.Model
