@@ -1,3 +1,5 @@
+import { boardPath } from '../board/path.js'
+
 const runLabels = {
   started: '開始', complete: '完了', canceled: '中断', failed: '失敗',
 }
@@ -12,6 +14,7 @@ export function setupDiagnostics(flush, currentRevision) {
   const board = dialog.querySelector('#diagnostics-board')
   const network = dialog.querySelector('#diagnostics-network')
   const backup = dialog.querySelector('#download-recovery')
+  backup.href = boardPath('/api/board/backup')
   const restoreBackup = dialog.querySelector('#restore-recovery')
   const importForm = dialog.querySelector('#import-board-form')
   const importButton = importForm.querySelector('button')
@@ -30,7 +33,7 @@ export function setupDiagnostics(flush, currentRevision) {
 
   async function refresh() {
     try {
-      const response = await fetch('/api/diagnostics', { cache: 'no-store' })
+      const response = await fetch(boardPath('/api/diagnostics'), { cache: 'no-store' })
       if (!response.ok) throw new Error('運用状況を取得できませんでした')
       const { storage, ai, webrtc, relay } = await response.json()
       board.textContent = `ボードのリビジョン ${storage.revision} · AI 実行中 ${ai.running} 件`
@@ -60,7 +63,7 @@ export function setupDiagnostics(flush, currentRevision) {
   async function refreshICE() {
     iceButton.disabled = true
     try {
-      const response = await fetch('/api/network/ice', { cache: 'no-store' })
+      const response = await fetch(boardPath('/api/network/ice'), { cache: 'no-store' })
       if (!response.ok) throw new Error('接続設定を取得できませんでした')
       const config = await response.json()
       iceFields.stun.value = (config.stun ?? []).join('\n')
@@ -85,7 +88,7 @@ export function setupDiagnostics(flush, currentRevision) {
     iceStatus.textContent = ''
     const urls = (field) => field.value.split(/[\n,]/).map((url) => url.trim()).filter(Boolean)
     try {
-      const response = await fetch('/api/network/ice', {
+      const response = await fetch(boardPath('/api/network/ice'), {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -113,7 +116,7 @@ export function setupDiagnostics(flush, currentRevision) {
       const revision = currentRevision()
       const action = file ? '選択したファイルを取り込みますか？' : '直前の保存版を復元しますか？'
       if (!window.confirm(`${action} 現在のボードを復旧用に保存し、既存の招待を終了します。`)) return
-      const response = await fetch(file ? '/api/board/restore' : '/api/board/backup/restore', {
+      const response = await fetch(boardPath(file ? '/api/board/restore' : '/api/board/backup/restore'), {
         method: 'POST',
         headers: { 'X-Mindplane-Revision': revision, ...(file ? { 'Content-Type': 'application/octet-stream' } : {}) },
         body: file,

@@ -79,6 +79,7 @@ type Service struct {
 	board    Transcript
 	provider agent.Provider
 	grant    func() (agent.MCPConnection, func(), error)
+	limit    *RunLimit
 
 	mu       sync.Mutex
 	running  map[string]*liveTurn
@@ -92,9 +93,28 @@ type Service struct {
 	tasks    sync.WaitGroup
 }
 
+type RunLimit struct{ slots chan struct{} }
+
+func NewRunLimit() *RunLimit { return &RunLimit{slots: make(chan struct{}, maxActive)} }
+
+func (limit *RunLimit) acquire() bool {
+	select {
+	case limit.slots <- struct{}{}:
+		return true
+	default:
+		return false
+	}
+}
+
+func (limit *RunLimit) release() { <-limit.slots }
+
 func New(store Transcript, provider agent.Provider, grant func() (agent.MCPConnection, func(), error)) *Service {
+	return NewWithLimit(store, provider, grant, NewRunLimit())
+}
+
+func NewWithLimit(store Transcript, provider agent.Provider, grant func() (agent.MCPConnection, func(), error), limit *RunLimit) *Service {
 	return &Service{
-		board: store, provider: provider, grant: grant, running: make(map[string]*liveTurn),
+		board: store, provider: provider, grant: grant, limit: limit, running: make(map[string]*liveTurn),
 		failed: make(map[string]turnState), watchers: make(map[chan string]struct{}), done: make(chan struct{}),
 		queues: make(map[string][]queuedTurn),
 	}
@@ -164,9 +184,6 @@ func (service *Service) submit(chatID, turnID, text, epoch string) (chatState, e
 	if active := service.running[chatID]; active != nil || len(service.queues[chatID]) != 0 {
 		return service.enqueueLocked(chatID, turnID, text, provider)
 	}
-	if provider != nil && len(service.running) >= maxActive {
-		return chatState{}, errCapacity
-	}
 	if err := service.startLocked(chatID, queuedTurn{ID: turnID, Text: text, provider: provider}); err != nil {
 		return chatState{}, err
 	}
@@ -196,12 +213,16 @@ func (service *Service) enqueueLocked(chatID, turnID, text string, provider agen
 }
 
 func (service *Service) startLocked(chatID string, turn queuedTurn) error {
-	prompt, added, err := service.board.BeginTurn(chatID, turn.ID, turn.Text, turn.provider != nil)
-	if err != nil {
-		return err
+	run := turn.provider != nil
+	if run && !service.limit.acquire() {
+		return errCapacity
 	}
-	if !added {
-		return nil
+	prompt, added, err := service.board.BeginTurn(chatID, turn.ID, turn.Text, run)
+	if err != nil || !added {
+		if run {
+			service.limit.release()
+		}
+		return err
 	}
 	delete(service.failed, chatID)
 	if provider := turn.provider; provider != nil {
@@ -222,9 +243,6 @@ func (service *Service) advanceLocked(chatID string) error {
 	case <-service.done:
 		return errStopping
 	default:
-	}
-	if len(service.running) >= maxActive {
-		return errCapacity
 	}
 	for len(service.queues[chatID]) != 0 && service.running[chatID] == nil {
 		if err := service.startLocked(chatID, service.queues[chatID][0]); err != nil {
@@ -265,6 +283,7 @@ func (service *Service) run(ctx context.Context, chatID string, entry *liveTurn,
 			log.Printf("AI board tools: %v", err)
 			saveErr := service.board.FinishTurn(chatID, entry.id, board.TurnFailed, "")
 			delete(service.running, chatID)
+			service.limit.release()
 			service.recordLocked(provider.Name(), board.TurnFailed, "board_tools")
 			if saveErr == nil {
 				_ = service.advanceLocked(chatID)
@@ -331,6 +350,7 @@ func (service *Service) run(ctx context.Context, chatID string, entry *liveTurn,
 		}
 	}
 	delete(service.running, chatID)
+	service.limit.release()
 	if failure, ok := service.failed[chatID]; ok {
 		service.recordLocked(provider.Name(), board.TurnFailed, failure.Problem)
 	} else {

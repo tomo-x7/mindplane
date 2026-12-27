@@ -22,9 +22,11 @@ import (
 )
 
 var joinToken = regexp.MustCompile(`^[A-Z2-7]{52}$`)
+var boardPath = regexp.MustCompile(`^/boards/[A-Z2-7]{26}/?$`)
 
 type remote struct {
 	address  string
+	base     string
 	relayURL string
 	room     string
 	relayKey string
@@ -62,6 +64,12 @@ func openRemote(ctx context.Context, invitation string) (*remote, error) {
 		}
 		remote.peer, remote.resume, remote.info = peer, joined.Resume, joined.Session
 	} else {
+		if link.Path != "" && link.Path != "/" {
+			if !boardPath.MatchString(link.Path) || link.RawPath != "" {
+				return nil, errors.New("invalid board invitation path")
+			}
+			remote.base = strings.TrimSuffix(link.Path, "/")
+		}
 		jar, err := cookiejar.New(nil)
 		if err != nil {
 			return nil, err
@@ -94,7 +102,7 @@ func validAddress(address *url.URL) bool {
 }
 
 func (remote *remote) fetch(ctx context.Context, method, path string, data []byte) (json.RawMessage, int, error) {
-	req, err := http.NewRequestWithContext(ctx, method, remote.address+"/api/guest/"+path, bytes.NewReader(data))
+	req, err := http.NewRequestWithContext(ctx, method, remote.address+remote.base+"/api/guest/"+path, bytes.NewReader(data))
 	if err != nil {
 		return nil, 0, err
 	}

@@ -1,3 +1,5 @@
+import { boardPath } from '../board/path.js'
+
 const chunkSize = 12 * 1024
 const maxBytes = 17 * 1024 * 1024
 
@@ -28,7 +30,7 @@ export async function connectPeer(relay) {
   const attempt = relay && crypto.randomUUID()
   function signal(path, description) {
     if (!relay) {
-      return fetch(`/api/guest/rtc${path === 'ice' ? '' : '/offer'}`, description && {
+      return fetch(boardPath(`/api/guest/rtc${path === 'ice' ? '' : '/offer'}`), description && {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(description),
       })
     }

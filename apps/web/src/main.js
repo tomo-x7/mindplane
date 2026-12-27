@@ -18,6 +18,8 @@ import { guestSession, setupGuestChats, showGuestMode } from './share/guest.js'
 import { setupSharing } from './share/owner.js'
 import { nativeGuestSession, setupJoinAI, watchNativeGuest } from './share/join-ai.js'
 import { setupPresence } from './share/presence.js'
+import { boardPath } from './board/path.js'
+import { setupBoards } from './owner/boards.js'
 
 const status = document.querySelector('#status')
 const retry = document.querySelector('#retry')
@@ -30,7 +32,7 @@ function showStatus(message, state, retryAction) {
 }
 
 async function openBoard(guest) {
-  const endpoint = guest?.prefix ? `${guest.prefix}/api/board` : guest ? '/api/guest/board' : '/api/board'
+  const endpoint = guest?.prefix ? `${guest.prefix}/api/board` : boardPath(guest ? '/api/guest/board' : '/api/board')
   function readBoard() {
     if (guest?.peer?.active) return guest.peer.request('board')
     if (guest?.relay) return Promise.reject(new Error('WebRTC 接続が終了しました'))
@@ -264,11 +266,11 @@ async function openBoard(guest) {
     showGuestMode(guest)
     syncChats = setupGuestChats(initial, cards, context, guest, provider, flush, extract)
     function watchHTTPS() {
-      const guestEvents = new EventSource('/api/guest/events')
+      const guestEvents = new EventSource(boardPath('/api/guest/events'))
       guestEvents.addEventListener('message', (event) => receiveRevision(Number(event.data), 'guest'))
       guestEvents.addEventListener('error', async () => {
         try {
-          const response = await fetch('/api/guest/session', { cache: 'no-store' })
+          const response = await fetch(boardPath('/api/guest/session'), { cache: 'no-store' })
           if (response.status === 401) {
             guestEvents.close()
             location.reload()
@@ -305,6 +307,8 @@ async function openBoard(guest) {
   } else {
     syncChats = setupChats(initial.chats, initial.views, cards, context, changed, flush, provider, extract, { boardEpoch, boardReplaced })
     setupSharing((incoming) => receiveRevision(incoming, 'guest'))
+    setupBoards(flush)
+    document.querySelector('#download-board').href = boardPath('/api/board/archive')
     setupJoinAI(flush)
     setupProviders(flush)
     setupDiagnostics(flush, () => revision)
@@ -329,7 +333,7 @@ async function openBoard(guest) {
       try {
         const blob = await captureViewport(document.querySelector('#surface'))
         if (blob) {
-          await fetch(`/api/board-tools/captures/${encodeURIComponent(ticket.id)}`, {
+          await fetch(boardPath(`/api/board-tools/captures/${encodeURIComponent(ticket.id)}`), {
             method: 'POST', headers: { 'Content-Type': 'image/png', 'X-Mindplane-Revision': revision }, body: blob,
           })
         }
@@ -338,7 +342,7 @@ async function openBoard(guest) {
       }
     }
 
-    const toolEvents = new EventSource('/api/board-tools/events')
+    const toolEvents = new EventSource(boardPath('/api/board-tools/events'))
     toolEvents.addEventListener('message', (event) => {
       let state
       try {
@@ -363,7 +367,7 @@ async function openBoard(guest) {
       if (undo.disabled || undo.hidden) return
       undo.disabled = true
       try {
-        const response = await fetch('/api/board-tools/undo', {
+        const response = await fetch(boardPath('/api/board-tools/undo'), {
           method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ revision }),
         })
         if (!response.ok) throw new Error('Undo unavailable')

@@ -1,3 +1,5 @@
+import { boardPath } from '../board/path.js'
+
 export function setupSharing(onRevision) {
   const open = document.querySelector('#share-board')
   const dialog = document.querySelector('#share-dialog')
@@ -39,7 +41,7 @@ export function setupSharing(onRevision) {
     }
   }
 
-  const events = new EventSource('/api/share/events')
+  const events = new EventSource(boardPath('/api/share/events'))
   events.addEventListener('message', (event) => {
     const revision = Number(event.data)
     if (Number.isSafeInteger(revision) && revision > 0) onRevision(revision)
@@ -47,7 +49,7 @@ export function setupSharing(onRevision) {
 
   async function refresh() {
     try {
-      const response = await fetch('/api/share/invitations', { cache: 'no-store' })
+      const response = await fetch(boardPath('/api/share/invitations'), { cache: 'no-store' })
       if (!response.ok) throw new Error('招待の一覧を読み込めませんでした')
       const invitations = await response.json()
       list.replaceChildren()
@@ -62,7 +64,7 @@ export function setupSharing(onRevision) {
         revoke.textContent = '終了'
         revoke.addEventListener('click', async () => {
           try {
-            const response = await fetch(`/api/share/invitations/${encodeURIComponent(info.id)}`, { method: 'DELETE' })
+            const response = await fetch(boardPath(`/api/share/invitations/${encodeURIComponent(info.id)}`), { method: 'DELETE' })
             if (!response.ok && response.status !== 404) throw new Error('共有を終了できませんでした')
             clearInvite()
             await refresh()
@@ -85,13 +87,13 @@ export function setupSharing(onRevision) {
     clearInvite()
     notice.hidden = true
     try {
-      const response = await fetch('/api/share/invitations', {
+      const response = await fetch(boardPath('/api/share/invitations'), {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ role: form.elements.role.value, shareDiscussion: form.elements.discussion.checked, allowAI: form.elements.allowAI.checked }),
       })
       if (!response.ok) throw new Error('招待を作成できませんでした')
       const issued = await response.json()
-      const url = issued.relay ? new URL(issued.relay.guestWeb) : new URL('/', location.origin)
+      const url = issued.relay ? new URL(issued.relay.guestWeb) : new URL(boardPath('/'), location.origin)
       const fragment = new URLSearchParams({ join: issued.token })
       if (issued.allowAI) fragment.set('ai', '1')
       if (issued.relay) {

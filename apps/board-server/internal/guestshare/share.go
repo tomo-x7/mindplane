@@ -57,6 +57,7 @@ type session struct {
 type Share struct {
 	board       *board.Store
 	secure      bool
+	base        string
 	mu          sync.Mutex
 	invites     map[string]*grant
 	sessions    map[[32]byte]*session
@@ -67,8 +68,12 @@ type Share struct {
 }
 
 func New(store *board.Store, secure bool) *Share {
+	return NewAt(store, secure, "")
+}
+
+func NewAt(store *board.Store, secure bool, base string) *Share {
 	return &Share{
-		board: store, secure: secure, invites: make(map[string]*grant), sessions: make(map[[32]byte]*session),
+		board: store, secure: secure, base: base, invites: make(map[string]*grant), sessions: make(map[[32]byte]*session),
 		pointers: make(map[string]pointerState), done: make(chan struct{}), chatUpdates: func(string) {},
 	}
 }
@@ -342,7 +347,7 @@ func (share *Share) leave(w http.ResponseWriter, r *http.Request) {
 	}
 	share.mu.Unlock()
 	http.SetCookie(w, &http.Cookie{
-		Name: share.cookieName(), Path: "/api/guest/", HttpOnly: true, Secure: share.secure, SameSite: http.SameSiteStrictMode, MaxAge: -1,
+		Name: share.cookieName(), Path: share.base + "/api/guest/", HttpOnly: true, Secure: share.secure, SameSite: http.SameSiteStrictMode, MaxAge: -1,
 	})
 	w.WriteHeader(http.StatusNoContent)
 }
@@ -540,7 +545,7 @@ func (share *Share) PeerJoinMode(raw, invitationID, mode string) (PeerGuest, boo
 		active := &session{grant: grant, done: make(chan struct{})}
 		share.sessions[sha256.Sum256([]byte(token))] = active
 		cookie := &http.Cookie{
-			Name: share.cookieName(), Value: token, Path: "/api/guest/", Expires: grant.info.Expires,
+			Name: share.cookieName(), Value: token, Path: share.base + "/api/guest/", Expires: grant.info.Expires,
 			Secure: share.secure, HttpOnly: true, SameSite: http.SameSiteStrictMode,
 		}
 		return PeerGuest{Cookie: cookie, Done: active.done, Expires: grant.info.Expires, Info: grant.info}, true

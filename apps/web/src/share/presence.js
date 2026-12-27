@@ -1,3 +1,5 @@
+import { boardPath } from '../board/path.js'
+
 const roles = { owner: 'ホスト', editor: '編集ゲスト', viewer: '閲覧ゲスト' }
 
 function roundedPoint(point) {
@@ -145,7 +147,7 @@ export function setupPresence(editor, guest, boardEpoch, layoutCards) {
         stop()
         return
       } else {
-        const path = guest?.prefix ? `${guest.prefix}/api/presence` : guest ? '/api/guest/presence' : '/api/share/presence'
+        const path = guest?.prefix ? `${guest.prefix}/api/presence` : boardPath(guest ? '/api/guest/presence' : '/api/share/presence')
         const headers = { 'Content-Type': 'application/json' }
         if (tab) headers['X-Mindplane-Board-Epoch'] = boardEpoch
         response = await fetch(path, {

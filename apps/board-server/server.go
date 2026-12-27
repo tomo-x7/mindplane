@@ -2,7 +2,6 @@ package boardserver
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -17,10 +16,7 @@ import (
 	"time"
 
 	"github.com/tomo-x7/mindplane/apps/board-server/internal/agent"
-	"github.com/tomo-x7/mindplane/apps/board-server/internal/board"
-	"github.com/tomo-x7/mindplane/apps/board-server/internal/boardtools"
 	"github.com/tomo-x7/mindplane/apps/board-server/internal/chatrun"
-	"github.com/tomo-x7/mindplane/apps/board-server/internal/guestshare"
 	"github.com/tomo-x7/mindplane/apps/board-server/internal/joinai"
 	"github.com/tomo-x7/mindplane/apps/board-server/internal/nativerelease"
 	"github.com/tomo-x7/mindplane/apps/board-server/internal/ownerauth"
@@ -93,10 +89,6 @@ func Run(args []string) error {
 	if *boardPath == defaultBoardPath {
 		legacyPath = "data/board.json"
 	}
-	store, err := board.Open(*boardPath, legacyPath)
-	if err != nil {
-		return err
-	}
 
 	var native *nativerelease.Manager
 	var resolveAdapter func(string) (string, error)
@@ -114,17 +106,6 @@ func Run(args []string) error {
 	if err != nil {
 		return fmt.Errorf("AI configuration: %w", err)
 	}
-	var tools *boardtools.Host
-	var grant func() (agent.MCPConnection, func(), error)
-	if *boardMCP || *boardWrites {
-		tools, err = boardtools.Open(store, *boardWrites)
-		if err != nil {
-			return err
-		}
-		defer tools.Close()
-		grant = tools.Grant
-	}
-	chats := chatrun.New(store, provider, grant)
 
 	policy, err := (listenOptions{
 		mode: *mode, ip: *bind, port: *port, public: *public, cert: *cert, key: *key, behindTLS: *proxy,
@@ -144,68 +125,39 @@ func Run(args []string) error {
 	if err != nil {
 		return err
 	}
-	mux := http.NewServeMux()
-	gate.Register(mux)
-	mux.Handle("/api/board", store)
-	mux.HandleFunc("/api/board/archive", store.Download)
-	mux.HandleFunc("GET /api/board/backup", store.DownloadBackup)
-	mux.HandleFunc("GET /api/diagnostics", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Cache-Control", "no-store")
-		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(struct {
-			Storage board.StorageStatus `json:"storage"`
-			AI      chatrun.RunStatus   `json:"ai"`
-			WebRTC  bool                `json:"webrtc"`
-			Relay   bool                `json:"relay"`
-		}{store.StorageStatus(), chats.RunStatus(), *peerEnabled || *signaling != "", *signaling != ""})
-	})
-	chats.Register(mux)
-	joining := joinai.New(chats.Provider, *boardMCP || *boardWrites, *boardWrites)
-	defer joining.Close()
-	joining.Register(mux)
-	registry.Register(mux, chats.SetProvider)
-	defer registry.CloseLogin()
-	if tools != nil {
-		tools.Register(mux)
-	}
-	share := guestshare.New(store, policy.secure)
-	share.OnChatUpdate(chats.Notify)
-	defer share.Close()
-	share.RegisterOwner(mux)
-	store.RegisterRestore(mux, func(replace func() error) error {
-		return share.ReplaceBoard(func() error { return chats.ReplaceBoard(replace) })
-	})
-	web.Register(mux)
-	if native != nil {
-		native.Register(mux)
-	}
-	mux.Handle("/", web)
-	routes := http.NewServeMux()
-	routes.Handle("/api/guest/", share.GuestHandler())
-	var peers *peerboard.Hub
-	if *peerEnabled || *signaling != "" {
-		network, ice, err := peerboard.OpenICESettings(filepath.Join(filepath.Dir(*boardPath), "network.json"), peerboard.ICEOptions{
+	catalog, err := openBoards(*boardPath, legacyPath, boardOptions{
+		gate: gate, web: web, secure: policy.secure, tools: *boardMCP || *boardWrites, writes: *boardWrites,
+		peer: *peerEnabled || *signaling != "", signaling: *signaling, guestWeb: *guestWeb,
+		signalCreateToken: os.Getenv("MINDPLANE_SIGNAL_CREATE_TOKEN"),
+		ice: peerboard.ICEOptions{
 			STUN:       peerboard.ParseICEServerList(*stun),
 			TURN:       peerboard.ParseICEServerList(*turn),
 			Username:   *turnUser,
 			Credential: os.Getenv("MINDPLANE_TURN_CREDENTIAL"),
-		})
-		if err != nil {
-			return err
-		}
-		peers = peerboard.New(store, share, ice)
-		defer peers.Close()
-		peers.Register(routes)
-		network.RegisterOwner(mux, peers)
-		if *signaling != "" {
-			relay, err := peerboard.NewRelay(peers, *signaling, *guestWeb, os.Getenv("MINDPLANE_SIGNAL_CREATE_TOKEN"))
-			if err != nil {
-				return err
-			}
-			share.UseRelay(relay.Invite)
-		}
+		},
+		aiLimit: chatrun.NewRunLimit(),
+	}, provider)
+	if err != nil {
+		return err
 	}
-	routes.Handle("/", gate.Guard(mux))
+	defer catalog.close(context.Background())
+	owner := http.NewServeMux()
+	routes := http.NewServeMux()
+	gate.Register(owner)
+	catalog.register(owner, routes)
+	joining := joinai.New(catalog.currentProvider, *boardMCP || *boardWrites, *boardWrites)
+	defer joining.Close()
+	joining.Register(owner)
+	registry.Register(owner, catalog.selectProvider)
+	defer registry.CloseLogin()
+	web.Register(owner)
+	if native != nil {
+		native.Register(owner)
+	}
+	primary := catalog.loaded[""]
+	owner.Handle("/", primary.owner)
+	primary.routes.Handle("/", gate.Guard(owner))
+	routes.Handle("/", primary.routes)
 
 	listener, err := net.Listen("tcp", policy.address)
 	if err != nil {
@@ -237,11 +189,7 @@ func Run(args []string) error {
 	case <-signaled.Done():
 		shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		chats.Stop(shutdown)
-		share.Close()
-		if peers != nil {
-			peers.Close()
-		}
+		catalog.close(shutdown)
 		if err := server.Shutdown(shutdown); err != nil {
 			server.Close()
 			return err
@@ -250,7 +198,7 @@ func Run(args []string) error {
 	case err := <-serverError:
 		shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		chats.Stop(shutdown)
+		catalog.close(shutdown)
 		return err
 	}
 }

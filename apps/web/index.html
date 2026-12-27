@@ -13,6 +13,7 @@
         <h1>Mindplane</h1>
       </div>
       <div class="actions" hidden>
+        <button id="manage-boards" type="button" aria-label="ボード一覧" hidden>ボード一覧</button>
         <button id="add-chart" type="button">Mermaid</button>
         <button id="add-frame" type="button">フレーム</button>
         <button id="add-attachment" type="button" hidden>資料を添付</button>
@@ -55,6 +56,19 @@
       </div>
     </main>
     </div>
+    <dialog id="boards-dialog" aria-labelledby="boards-title">
+      <header class="dialog-header">
+        <h2 id="boards-title">ボード一覧</h2>
+        <button type="button" data-close>閉じる</button>
+      </header>
+      <ul class="device-list"></ul>
+      <form>
+        <label for="new-board-title">新しいボード名</label>
+        <input id="new-board-title" name="title" maxlength="100" required>
+        <button type="submit" class="primary-button">ボードを作成</button>
+      </form>
+      <p role="alert" class="chat-error" hidden></p>
+    </dialog>
     <dialog id="attachment-dialog" aria-labelledby="attachment-title">
       <form id="attachment-form">
         <header class="dialog-header">

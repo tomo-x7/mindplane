@@ -2,6 +2,7 @@ import { connectPeer } from './peer.js'
 import { chooseGuestMode } from './join-ai.js'
 import { composer, transcript } from '../chat/chats.js'
 import { connectChats } from '../chat/connection.js'
+import { boardPath } from '../board/path.js'
 
 export async function guestSession() {
   const url = new URL(location.href)
@@ -16,14 +17,14 @@ export async function guestSession() {
     url.hash = ''
     url.searchParams.set('guest', '1')
     history.replaceState(null, '', url)
-    const response = await fetch('/api/guest/join', {
+    const response = await fetch(boardPath('/api/guest/join'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ token }),
     })
     if (!response.ok) throw new Error('この招待を利用できません。有効な招待リンクで開いてください')
   }
-  const response = await fetch('/api/guest/session', { cache: 'no-store' })
+  const response = await fetch(boardPath('/api/guest/session'), { cache: 'no-store' })
   if (!response.ok) throw new Error('ゲスト参加は終了しました')
   const session = await response.json()
   try {
@@ -122,7 +123,7 @@ export function setupGuestChats(board, cards, context, session, provider, flush,
     try {
       const res = session.peer?.active ? await session.peer.request('chat', payload) : session.prefix ?
         await fetch(`${session.prefix}/api/chats/${encodeURIComponent(id)}`, { cache: 'no-store' }) :
-        await fetch('/api/guest/chat', {
+        await fetch(boardPath('/api/guest/chat'), {
           method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
         })
       if (res.ok) apply(id, await res.json())
@@ -301,7 +302,7 @@ export function showGuestMode(session) {
     try {
       if (session.prefix) await fetch(`${session.prefix}/api/session`, { method: 'DELETE' })
       else if (session.peer?.active) await session.peer.request('leave')
-      else if (!session.relay) await fetch('/api/guest/session', { method: 'DELETE' })
+      else if (!session.relay) await fetch(boardPath('/api/guest/session'), { method: 'DELETE' })
     } catch {
       // An ended peer already removed the live connection.
     } finally {
