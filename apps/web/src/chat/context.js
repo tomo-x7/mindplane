@@ -28,6 +28,7 @@ export function setupContext(board, store, editor, changed, readOnly = false) {
   function resolve({ kind, targetId }) {
     if (kind === 'object') {
       const object = Object.hasOwn(board.objects, targetId) && board.objects[targetId]
+      if (object?.attachment) return { title: object.title, value: { ...object, attachment: { format: object.attachment.format } } }
       if (object) return { title: object.title, value: object }
     } else if (kind === 'chat') {
       const chat = Object.hasOwn(board.chats, targetId) && board.chats[targetId]
@@ -47,6 +48,7 @@ export function setupContext(board, store, editor, changed, readOnly = false) {
       return value.messages.slice(-5).map(({ role, text }) => `${role === 'assistant' ? 'AI' : '自分'}　${text}`).join('\n') || 'メッセージはありません'
     }
     if (kind === 'object') {
+      if (value.attachment) return `添付資料（${value.attachment.format.toUpperCase()}）`
       return value.source ?? `${Math.round(value.width)} × ${Math.round(value.height)}`
     }
     return value.shape.props?.text ?? value.shape.props?.label ?? shapeLabels[value.shape.type] ?? '描画'
@@ -76,7 +78,7 @@ export function setupContext(board, store, editor, changed, readOnly = false) {
       for (const record of records) add(titleOf(record), [{ kind, targetId: record.id }], choices)
       select.append(choices)
     }
-    group('図とフレーム', Object.values(board.objects), 'object', (object) => object.title)
+    group('図、フレーム、資料', Object.values(board.objects), 'object', (object) => object.title)
     group('チャット', Object.values(board.chats).filter((other) => other.id !== chat.id), 'chat', (other) => other.title)
     group('描画', store.shapes(), 'drawing', drawingTitle)
     mode.value = 'live'

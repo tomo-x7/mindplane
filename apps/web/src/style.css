@@ -444,6 +444,17 @@ dialog .primary-button:disabled { opacity: .6; }
   pointer-events: auto;
 }
 
+.attachment-card { width: 285px; }
+.attachment-card strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.attachment-card > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .4rem;
+  padding: .45rem;
+  font-size: .8rem;
+}
+
 .frame-card input {
   flex: 1;
   min-width: 0;

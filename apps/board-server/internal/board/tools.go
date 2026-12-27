@@ -108,7 +108,7 @@ func inspectBoard(state boardState, id string) (ToolObject, error) {
 
 	var data []byte
 	if item, ok := state.Objects[id]; ok {
-		data, _ = json.Marshal(item)
+		data, _ = json.Marshal(item.withoutAttachmentData())
 	} else if chat, ok := state.Chats[id]; ok {
 		messages := make([]Message, 0, 12)
 		for _, msg := range chat.Messages[max(0, len(chat.Messages)-12):] {

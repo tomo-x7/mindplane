@@ -200,7 +200,7 @@ func resolvePromptReference(state boardState, ref contextReference) promptEntry 
 	switch ref.Kind {
 	case "object":
 		if object, ok := state.Objects[ref.TargetID]; ok {
-			data, _ := json.Marshal(object)
+			data, _ := json.Marshal(object.withoutAttachmentData())
 			return promptEntry{object.Title, string(data)}
 		}
 	case "drawing":

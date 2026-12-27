@@ -2,6 +2,7 @@ import { createQuickdraw, Store } from '@quickdrawjs/core'
 import '@quickdrawjs/core/quickdraw.css'
 import './style.css'
 import { canvasCards } from './board/canvas-cards.js'
+import { setupAttachments } from './board/attachments.js'
 import { setupCharts } from './board/charts.js'
 import { setupChats } from './chat/chats.js'
 import { loadProvider } from './chat/connection.js'
@@ -185,6 +186,7 @@ async function openBoard(guest) {
       conflict = false
       syncCharts()
       syncFrames()
+      syncAttachments()
       context.scheduleRefresh()
       syncChats()
       if (!guest) {
@@ -231,6 +233,16 @@ async function openBoard(guest) {
   const presence = setupPresence(editor, guest, boardEpoch, cards.scheduleLayout)
   const { sync: syncCharts, fromAnswer } = setupCharts(initial.objects, cards, changed, viewer)
   const syncFrames = setupFrames(initial.objects, cards, changed, viewer)
+  const syncAttachments = setupAttachments({
+    objects: initial.objects, cards, changed, readOnly: viewer, editable: () => !editor.readonly && !conflict,
+    fits(id, object) {
+      const snapshot = localSnapshot()
+      snapshot.objects = { ...snapshot.objects, [id]: object }
+      const encoded = JSON.stringify(snapshot).replace(/[<>&\u2028\u2029]/g, (character) =>
+        `\\u${character.charCodeAt(0).toString(16).padStart(4, '0')}`)
+      return new TextEncoder().encode(encoded).byteLength + 16 <= 16 * 1024 * 1024
+    },
+  })
   const extract = viewer ? undefined : {
     text(text) {
       if (editor.readonly) return

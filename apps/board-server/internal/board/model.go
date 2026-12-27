@@ -53,9 +53,10 @@ type boardObject struct {
 	Type  string `json:"type"`
 	Title string `json:"title"`
 	position
-	Source string  `json:"source,omitempty"`
-	Width  float64 `json:"width,omitempty"`
-	Height float64 `json:"height,omitempty"`
+	Source     string              `json:"source,omitempty"`
+	Width      float64             `json:"width,omitempty"`
+	Height     float64             `json:"height,omitempty"`
+	Attachment *documentAttachment `json:"attachment,omitempty"`
 }
 
 type chatView struct {
@@ -183,12 +184,18 @@ func (state boardState) validate() error {
 		}
 		switch object.Type {
 		case "mermaid":
-			if strings.TrimSpace(object.Source) == "" || len(object.Source) > 32<<10 || object.Width != 0 || object.Height != 0 {
+			if strings.TrimSpace(object.Source) == "" || len(object.Source) > 32<<10 ||
+				object.Width != 0 || object.Height != 0 || object.Attachment != nil {
 				return errors.New("invalid Mermaid source")
 			}
 		case "frame":
-			if object.Source != "" || object.Width < 120 || object.Width > 4000 || object.Height < 80 || object.Height > 4000 {
+			if object.Source != "" || object.Width < 120 || object.Width > 4000 ||
+				object.Height < 80 || object.Height > 4000 || object.Attachment != nil {
 				return errors.New("invalid frame dimensions or source")
+			}
+		case "attachment":
+			if !object.validAttachment(false) {
+				return errors.New("invalid board attachment")
 			}
 		default:
 			return errors.New("unsupported board object")
@@ -261,8 +268,11 @@ func (ref contextReference) validSnapshot() bool {
 	switch ref.Kind {
 	case "object":
 		var object boardObject
-		return json.Unmarshal(snapshot.Value, &object) == nil && object.ID == ref.TargetID &&
-			(object.Type == "mermaid" || object.Type == "frame")
+		if json.Unmarshal(snapshot.Value, &object) != nil || object.ID != ref.TargetID {
+			return false
+		}
+		return object.Type == "mermaid" || object.Type == "frame" ||
+			(object.Type == "attachment" && object.validAttachment(true))
 	case "drawing":
 		var value struct {
 			Shape drawingRecord `json:"shape"`
