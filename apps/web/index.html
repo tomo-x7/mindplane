@@ -208,6 +208,19 @@
             <button id="managed-provider-remove" type="button" hidden>登録を削除</button>
           </div>
         </form>
+        <section id="provider-auth" aria-label="プロバイダーのログイン">
+          <p role="status"></p>
+          <p>ホストで実行するログインコマンド <code></code></p>
+          <div class="dialog-header">
+            <button type="button" id="provider-auth-refresh">ログイン状態を確認</button>
+            <button type="button" id="codex-auth-start">Codex にログイン</button>
+          </div>
+          <div id="codex-device-challenge" hidden>
+            <a target="_blank" rel="noopener noreferrer">OpenAI の認証ページを開く</a>
+            <p>認証コード <output></output></p>
+            <button type="button" id="codex-auth-stop">ログインを中止</button>
+          </div>
+        </section>
       </details>
     </dialog>
     <dialog id="web-release-dialog" aria-labelledby="web-release-title">

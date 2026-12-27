@@ -8,7 +8,7 @@ Mindplane のホストがプロバイダーの実行を管理します。サイ�
 
 ## Codex app-server
 
-公式の Codex CLI のログインを利用します。ホスト上で `codex login status` を確認し、必要に応じて `codex login` で認証してください。
+**AI 設定** の **組み込みプロバイダーを管理** でログイン状態を確認できます。Codex は **Codex にログイン** から、OpenAI の認証ページでデバイスコードを入力します。ホストの CLI でも `codex login status` と `codex login --device-auth` を利用できます。
 
 ```json
 {"type":"codex"}
@@ -34,13 +34,13 @@ ACP と Antigravity では、信頼済みのプロバイダー設定に `"approv
 
 ## Antigravity と Claude Code
 
-Antigravity は公式 CLI の ACP をサンドボックス付きで使用します。ホスト上で `agy acp --login` を実行してから、次の設定で起動します。[Antigravity ACP](https://antigravity.google/docs/ide/extensions/acp/)
+Antigravity は公式 CLI の ACP をサンドボックス付きで使用します。ホスト上で `agy login` を実行してから、次の設定で起動します。Web の **AI 設定** で公式 CLI のログイン状態を確認できます。[Antigravity ACP](https://antigravity.google/docs/ide/extensions/acp/)
 
 ```json
 {"type":"antigravity"}
 ```
 
-Claude は公式の Claude Code CLI と stream-json を使用します。ホスト上の Claude Code で認証してから指定します。組み込みファイル・端末ツールを無効にし、ボード MCP を有効にした場合だけ、このホストの MCP サーバーを接続します。[Claude Code CLI](https://code.claude.com/docs/en/cli-reference)
+Claude は公式の Claude Code CLI と stream-json を使用します。ホスト上で `claude auth login` を実行します。Web の **AI 設定** で公式 CLI のログイン状態を確認できます。組み込みファイル・端末ツールを無効にし、ボード MCP を有効にした場合だけ、このホストの MCP サーバーを接続します。[Claude Code CLI](https://code.claude.com/docs/en/cli-reference)
 
 ```json
 {"type":"claude"}
@@ -66,7 +66,7 @@ ACP の検証用プロセスで応答、許可要求の取り消し、中断、�
 
 `-ai-providers` に指定したホストのディレクトリで、プロバイダーごとの JSON を管理できます。オーナーは **AI 設定** で利用可能な構成を選べます。切り替えは次の送信から適用され、進行中の応答は開始時の構成で続きます。選択はボードとは別の `ai-selection.json` に保存します。
 
-Codex と Claude Code は、JSON の `models` に列挙したモデルから Web で選べます。`model` は構成の既定値です。選択したモデルは次の AI 実行から使われます。プロバイダーのログインには各公式 CLI の手順を使います。
+Codex と Claude Code は、JSON の `models` に列挙したモデルから Web で選べます。`model` は構成の既定値です。選択したモデルは次の AI 実行から使われます。
 
 ## 音声
 

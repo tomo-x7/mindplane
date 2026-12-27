@@ -164,6 +164,7 @@ func Run(args []string) error {
 	defer joining.Close()
 	joining.Register(mux)
 	registry.Register(mux, chats.SetProvider)
+	defer registry.CloseLogin()
 	if tools != nil {
 		tools.Register(mux)
 	}

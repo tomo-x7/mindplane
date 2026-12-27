@@ -32,6 +32,7 @@ type Registry struct {
 	managed        map[string]managedSettings
 	state          string
 	resolveRelease func(string) (string, error)
+	codexLogin     codexLogin
 }
 
 type providerSelection struct {
@@ -189,6 +190,7 @@ func (registry *Registry) selectProvider(selection providerSelection, configure 
 
 func (registry *Registry) Register(mux *http.ServeMux, configure func(Provider)) {
 	registry.registerManaged(mux, configure)
+	registry.registerLogin(mux)
 	mux.HandleFunc("GET /api/ai/providers", func(w http.ResponseWriter, r *http.Request) {
 		registry.mu.Lock()
 		id, model := registry.current, registry.model

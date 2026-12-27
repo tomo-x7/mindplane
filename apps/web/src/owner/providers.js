@@ -1,3 +1,5 @@
+import { setupProviderAuth } from './provider-auth.js'
+
 export function setupProviders(flush) {
   const open = document.querySelector('#manage-providers')
   const dialog = document.querySelector('#provider-dialog')
@@ -13,6 +15,7 @@ export function setupProviders(flush) {
   const managedRemove = managedForm.querySelector('#managed-provider-remove')
   const managedStatus = managedForm.querySelector('[role="status"]')
   const kind = managedForm.elements.kind
+  const refreshAuth = setupProviderAuth(dialog, kind)
   let entries = []
   let active = ''
   let managed = {}
@@ -68,6 +71,7 @@ export function setupProviders(flush) {
     notice.hidden = true
     submit.disabled = true
     dialog.showModal()
+    refreshAuth()
     try {
       await refresh()
       submit.disabled = false

@@ -7,6 +7,16 @@ import (
 	"errors"
 )
 
+func initializeCodex(ctx context.Context, conn *rpc, handle func(rpcMessage) error) error {
+	var initialized json.RawMessage
+	if err := conn.call(ctx, "initialize", map[string]any{
+		"clientInfo": map[string]string{"name": "mindplane", "title": "Mindplane", "version": "0.1.0"},
+	}, &initialized, handle); err != nil {
+		return err
+	}
+	return conn.notification(ctx, "initialized", nil)
+}
+
 func (provider *stdioProvider) codex(ctx context.Context, conn *rpc, dir, prompt string, tools *MCPConnection, emit func(string) error) error {
 	var threadID string
 	var turnID string
@@ -72,13 +82,7 @@ func (provider *stdioProvider) codex(ctx context.Context, conn *rpc, dir, prompt
 		return nil
 	}
 
-	var initialized json.RawMessage
-	if err := conn.call(ctx, "initialize", map[string]any{
-		"clientInfo": map[string]string{"name": "mindplane", "title": "Mindplane", "version": "0.1.0"},
-	}, &initialized, handle); err != nil {
-		return err
-	}
-	if err := conn.notification(ctx, "initialized", nil); err != nil {
+	if err := initializeCodex(ctx, conn, handle); err != nil {
 		return err
 	}
 	configuration := map[string]any{"web_search": "disabled"}
