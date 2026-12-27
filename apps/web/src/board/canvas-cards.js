@@ -1,3 +1,5 @@
+import { addCardResize } from './card-resize.js'
+
 const minZoom = .05
 const maxPosition = 1e7
 
@@ -12,7 +14,8 @@ export function canvasCards(editor, layer) {
 
   function updatePosition(card) {
     const zoom = editor.camera.z
-    const point = editor.pageToScreen(card.position.x, card.position.y)
+    const position = card.preview ?? card.position
+    const point = editor.pageToScreen(position.x, position.y)
     const width = card.element.offsetWidth
     const height = card.element.offsetHeight
     const visible = point.x < layer.clientWidth && point.y < layer.clientHeight &&
@@ -76,10 +79,18 @@ export function canvasCards(editor, layer) {
     return editor.screenToPage(x - rect.left, y - rect.top)
   }
 
-  function mount(id, element, position, handle, savePosition, { onVisibility, onLayout } = {}) {
+  function mount(id, element, position, handle, savePosition, { onVisibility, onLayout, resize } = {}) {
     const card = { element, position, onVisibility, onLayout }
     cards.set(id, card)
     layer.append(element)
+    if (resize) addCardResize(card, { ...resize, save: savePosition }, {
+      fromScreen, clampPosition, canEdit: () => !editor.readonly,
+      preview(position) {
+        card.preview = position
+        updatePosition(card)
+        scheduleLayout()
+      },
+    })
     updatePosition(card)
     scheduleLayout()
     if (!handle) return

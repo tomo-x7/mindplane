@@ -1,6 +1,6 @@
 import { connectPeer } from './peer.js'
 import { chooseGuestMode } from './join-ai.js'
-import { composer, transcript } from '../chat/chats.js'
+import { composer, sizeChatCard, transcript } from '../chat/chats.js'
 import { chatButton as button, chatDraft, setupChatPanel } from '../chat/panel.js'
 import { connectChats } from '../chat/connection.js'
 import { boardPath } from '../board/path.js'
@@ -262,7 +262,8 @@ export function setupGuestChats(board, cards, context, session, provider, flush,
       if (!chat) continue
       const existing = gallery.get(layout.id)
       if (existing) {
-        Object.assign(existing.layout, layout)
+        Object.assign(existing.position, { x: layout.x, y: layout.y })
+        sizeChatCard(existing.card, layout)
         existing.name.textContent = chat.title
         existing.conversation?.update()
         continue
@@ -282,8 +283,10 @@ export function setupGuestChats(board, cards, context, session, provider, flush,
         body.append(...contents.nodes)
         card.append(body)
       }
-      cards.mount(layout.id, card, layout)
-      gallery.set(layout.id, { chatId: chat.id, collapsed: layout.collapsed, layout, name, conversation: contents })
+      sizeChatCard(card, layout)
+      const position = { x: layout.x, y: layout.y }
+      cards.mount(layout.id, card, position)
+      gallery.set(layout.id, { chatId: chat.id, collapsed: layout.collapsed, position, card, name, conversation: contents })
     }
     if (selected && !board.chats[selected] && draft?.id !== selected) {
       selected = undefined

@@ -64,7 +64,9 @@ type chatView struct {
 	ID     string `json:"id"`
 	ChatID string `json:"chatId"`
 	position
-	Collapsed bool `json:"collapsed,omitempty"`
+	Collapsed bool    `json:"collapsed,omitempty"`
+	Width     float64 `json:"width,omitempty"`
+	Height    float64 `json:"height,omitempty"`
 }
 
 type boardChat struct {
@@ -238,6 +240,10 @@ func (state boardState) validate() error {
 	for id, view := range state.Views {
 		if !reserve(id, view.ID) || !view.position.valid() {
 			return errors.New("invalid chat view")
+		}
+		if (view.Width != 0 && (view.Width < 280 || view.Width > 4000)) ||
+			(view.Height != 0 && (view.Height < 220 || view.Height > 4000)) {
+			return errors.New("invalid chat view dimensions")
 		}
 		if _, found := state.Chats[view.ChatID]; !found {
 			return fmt.Errorf("chat view %q refers to an unknown chat", id)

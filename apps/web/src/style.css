@@ -274,6 +274,8 @@ dialog button:hover {
 }
 
 .canvas-card {
+  --resize-edge: 8px;
+  --resize-corner: 15px;
   position: absolute;
   top: 0;
   left: 0;
@@ -579,6 +581,18 @@ dialog .primary-button:disabled { opacity: .6; }
 .chat-card .card-title { flex-basis: 100%; }
 .chat-card .chat-body { display: grid; gap: .45rem; padding: .45rem; }
 .chat-card .transcript { max-height: 125px; min-height: 35px; }
+.chat-card[data-sized] { display: flex; flex-direction: column; }
+.chat-card[data-sized] > header { flex: none; }
+.chat-card[data-sized] .chat-body {
+  flex: 1;
+  min-height: 0;
+  grid-template-rows: minmax(2.2rem, 1fr);
+  margin-inline: var(--resize-edge);
+  padding-inline: 0;
+  padding-block-end: var(--resize-edge);
+  overflow: auto;
+}
+.chat-card[data-sized] .transcript { max-height: none; min-height: 0; }
 
 .visually-hidden {
   position: absolute;
@@ -770,13 +784,61 @@ dialog .primary-button:disabled { opacity: .6; }
   font-size: .82rem;
 }
 
-.frame-resize {
+.canvas-card .card-resize-handle {
   position: absolute;
-  right: .25rem;
-  bottom: .25rem;
+  z-index: 1;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
   pointer-events: auto;
   touch-action: none;
-  cursor: nwse-resize !important;
+}
+.card-resize-handle:is([data-edge="n"], [data-edge="s"]) {
+  inset-inline: var(--resize-corner);
+  height: var(--resize-edge);
+  cursor: ns-resize;
+}
+.card-resize-handle:is([data-edge="e"], [data-edge="w"]) {
+  inset-block: var(--resize-corner);
+  width: var(--resize-edge);
+  cursor: ew-resize;
+}
+.card-resize-handle:is([data-edge="ne"], [data-edge="nw"], [data-edge="se"], [data-edge="sw"]) {
+  width: var(--resize-corner);
+  height: var(--resize-corner);
+}
+.card-resize-handle:is([data-edge="nw"], [data-edge="se"]) { cursor: nwse-resize; }
+.card-resize-handle:is([data-edge="ne"], [data-edge="sw"]) { cursor: nesw-resize; }
+.card-resize-handle:is([data-edge="n"], [data-edge="ne"], [data-edge="nw"]) { top: 0; }
+.card-resize-handle:is([data-edge="s"], [data-edge="se"], [data-edge="sw"]) { bottom: 0; }
+.card-resize-handle:is([data-edge="e"], [data-edge="ne"], [data-edge="se"]) { right: 0; }
+.card-resize-handle:is([data-edge="w"], [data-edge="nw"], [data-edge="sw"]) { left: 0; }
+.canvas-card .card-resize-handle:hover,
+.canvas-card .card-resize-handle:focus-visible { background: #8ba99140; outline-offset: -2px; }
+.card-resize-handle:is([data-edge="ne"], [data-edge="nw"], [data-edge="se"], [data-edge="sw"])::after {
+  content: '';
+  position: absolute;
+  inset: 3px;
+  width: 7px;
+  height: 7px;
+  border: 0 solid #7d9482;
+}
+.card-resize-handle:is([data-edge="ne"], [data-edge="nw"])::after { border-top-width: 1px; }
+.card-resize-handle:is([data-edge="se"], [data-edge="sw"])::after { border-bottom-width: 1px; top: auto; }
+.card-resize-handle:is([data-edge="ne"], [data-edge="se"])::after { border-right-width: 1px; left: auto; }
+.card-resize-handle:is([data-edge="nw"], [data-edge="sw"])::after { border-left-width: 1px; }
+.chat-card[data-collapsed] .card-resize-handle:not([data-edge="w"], [data-edge="se"]) { display: none; }
+.chat-card[data-collapsed] .card-resize-handle:is([data-edge="w"], [data-edge="se"]) {
+  inset-block: 0;
+  width: var(--resize-edge);
+  height: auto;
+  cursor: ew-resize;
+}
+.chat-card[data-collapsed] .card-resize-handle::after { content: none; }
+
+@media (pointer: coarse) {
+  .canvas-card { --resize-edge: 12px; --resize-corner: 20px; }
 }
 
 dialog select {

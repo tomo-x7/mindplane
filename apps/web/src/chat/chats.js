@@ -4,6 +4,13 @@ import { dictationButton, playbackButton, stopDictation } from './voice.js'
 
 const chatTransfer = 'application/x-mindplane-chat'
 
+export function sizeChatCard(card, { width, height, collapsed }) {
+  card.style.width = width ? `${width}px` : ''
+  card.style.height = !collapsed && height ? `${height}px` : ''
+  card.toggleAttribute('data-sized', !collapsed && Boolean(height))
+  card.toggleAttribute('data-collapsed', Boolean(collapsed))
+}
+
 export function transcript(userLabel = '自分', extract) {
   const list = document.createElement('ol')
   list.className = 'transcript'
@@ -435,6 +442,7 @@ export function setupChats(chats, views, cards, context, changed, flush, provide
       collapse.textContent = view.collapsed ? '展開' : '折りたたむ'
       collapse.setAttribute('aria-expanded', String(!view.collapsed))
       body.hidden = view.collapsed
+      sizeChatCard(card, view)
       if (!view.collapsed) {
         content.update()
         connection.refresh(chat.id)
@@ -443,7 +451,10 @@ export function setupChats(chats, views, cards, context, changed, flush, provide
     }
 
     mounted.set(view.id, { view, update: content.update, refresh: refreshCard })
-    cards.mount(view.id, card, view, handle, changed)
+    cards.mount(view.id, card, view, handle, changed, {
+      resize: { label: 'チャットカード', minWidth: 280, minHeight: 220,
+        size: (layout) => sizeChatCard(card, layout) },
+    })
     refreshCard()
   }
 

@@ -34,64 +34,23 @@ export function setupFrames(objects, cards, changed, readOnly = false) {
       delete objects[frame.id]
       changed()
     })
-    const resize = document.createElement('button')
-    resize.type = 'button'
-    resize.className = 'frame-resize'
-    resize.textContent = '↘'
-    resize.setAttribute('aria-label', 'フレームのサイズ変更')
-    resize.title = 'ドラッグまたは矢印キーでサイズ変更'
     if (readOnly) {
       title.readOnly = true
       header.append(title)
-      article.append(header)
     } else {
       header.append(handle, title, remove)
-      article.append(header, resize)
+    }
+    article.append(header)
+
+    function size({ width, height }) {
+      article.style.width = `${width}px`
+      article.style.height = `${height}px`
     }
 
-    function size(width, height) {
-      frame.width = Math.max(120, Math.min(4000, width))
-      frame.height = Math.max(80, Math.min(4000, height))
-      article.style.width = `${frame.width}px`
-      article.style.height = `${frame.height}px`
-      cards.scheduleLayout()
-    }
-
-    let drag
-    resize.addEventListener('pointerdown', (event) => {
-      if (event.button !== 0 || !event.isPrimary) return
-      const point = cards.fromScreen(event.clientX, event.clientY)
-      drag = { pointer: event.pointerId, point, width: frame.width, height: frame.height }
-      resize.setPointerCapture(event.pointerId)
+    size(frame)
+    cards.mount(frame.id, article, frame, readOnly ? null : handle, changed, {
+      resize: readOnly ? null : { label: 'フレーム', minWidth: 120, minHeight: 80, size },
     })
-    resize.addEventListener('pointermove', (event) => {
-      if (drag?.pointer !== event.pointerId) return
-      const point = cards.fromScreen(event.clientX, event.clientY)
-      size(drag.width + point.x - drag.point.x, drag.height + point.y - drag.point.y)
-    })
-    function finish(event, cancel) {
-      if (drag?.pointer !== event.pointerId) return
-      const previous = drag
-      drag = undefined
-      if (cancel) {
-        size(previous.width, previous.height)
-      } else if (frame.width !== previous.width || frame.height !== previous.height) {
-        changed()
-      }
-    }
-    resize.addEventListener('pointerup', (event) => finish(event, false))
-    resize.addEventListener('pointercancel', (event) => finish(event, true))
-    resize.addEventListener('lostpointercapture', (event) => finish(event, true))
-    resize.addEventListener('keydown', (event) => {
-      const delta = { ArrowLeft: [-12, 0], ArrowRight: [12, 0], ArrowUp: [0, -12], ArrowDown: [0, 12] }[event.key]
-      if (!delta) return
-      event.preventDefault()
-      size(frame.width + delta[0], frame.height + delta[1])
-      changed()
-    })
-
-    size(frame.width, frame.height)
-    cards.mount(frame.id, article, frame, readOnly ? null : handle, changed)
     mounted.set(frame.id, { frame, title, size })
   }
 
@@ -118,7 +77,7 @@ export function setupFrames(objects, cards, changed, readOnly = false) {
       if (!view) mount(object)
       else {
         if (document.activeElement !== view.title) view.title.value = object.title
-        view.size(object.width, object.height)
+        view.size(object)
       }
     }
     cards.scheduleLayout()
