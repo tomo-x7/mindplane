@@ -16,6 +16,7 @@ import { setupNativeReleases, setupReleases } from './owner/releases.js'
 import { guestSession, setupGuestChats, showGuestMode } from './share/guest.js'
 import { setupSharing } from './share/owner.js'
 import { nativeGuestSession, setupJoinAI, watchNativeGuest } from './share/join-ai.js'
+import { setupPresence } from './share/presence.js'
 
 const status = document.querySelector('#status')
 const retry = document.querySelector('#retry')
@@ -83,6 +84,7 @@ async function openBoard(guest) {
 
   function boardReplaced() {
     conflict = true
+    presence.stop()
     clearTimeout(timer)
     editor.setReadonly(true)
     showStatus('ボードを再読み込みしてください', 'error', () => location.reload())
@@ -226,6 +228,7 @@ async function openBoard(guest) {
   const context = setupContext(initial, store, editor, changed, Boolean(guest))
   store.listen(changed, { source: 'user' })
   const cards = canvasCards(editor, document.querySelector('#cards'))
+  const presence = setupPresence(editor, guest, boardEpoch, cards.scheduleLayout)
   const { sync: syncCharts, fromAnswer } = setupCharts(initial.objects, cards, changed, viewer)
   const syncFrames = setupFrames(initial.objects, cards, changed, viewer)
   const extract = viewer ? undefined : {
@@ -265,6 +268,7 @@ async function openBoard(guest) {
     }
     if (guest.prefix) {
       watchNativeGuest(guest, (incoming) => receiveRevision(incoming, 'guest'), () => {
+        presence.stop()
         editor.setReadonly(true)
         showStatus('ゲスト参加が終了しました', 'error', () => location.assign('/'))
       }, (connected) => {
@@ -276,6 +280,7 @@ async function openBoard(guest) {
       guest.peer.subscribe((revision) => receiveRevision(revision, 'guest'))
       guest.peer.onClose(() => {
         if (guest.relay) {
+          presence.stop()
           editor.setReadonly(true)
           showStatus('ゲスト接続が切れました', 'error', () => location.reload())
         } else {
@@ -329,7 +334,7 @@ async function openBoard(guest) {
       } catch {
         return
       }
-      editor.setRemoteScribbles(state.strokes)
+      presence.setAIStrokes(state.strokes)
       if (state.change && state.change.revision >= toolRevision) {
         toolChange = state.change
         receiveRevision(state.change.revision, 'tool')
@@ -341,7 +346,7 @@ async function openBoard(guest) {
       }
       for (const ticket of state.captures ?? []) sendCapture(ticket)
     })
-    toolEvents.addEventListener('error', () => editor.setRemoteScribbles([]))
+    toolEvents.addEventListener('error', () => presence.setAIStrokes([]))
     undo.addEventListener('click', async () => {
       if (undo.disabled || undo.hidden) return
       undo.disabled = true

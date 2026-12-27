@@ -116,6 +116,43 @@ main {
   z-index: 5;
 }
 
+.shared-pointers {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 6;
+}
+
+.shared-pointer {
+  position: absolute;
+  top: 0;
+  left: 0;
+  color: #fff;
+  background: #325f96;
+  border-radius: .25rem;
+  padding: .15rem .35rem;
+  margin: .45rem 0 0 .45rem;
+  white-space: nowrap;
+  font-size: .7rem;
+}
+
+.shared-pointer::before {
+  content: '';
+  position: absolute;
+  display: block;
+  top: -.45rem;
+  left: -.45rem;
+  width: .6rem;
+  height: .8rem;
+  background: inherit;
+  clip-path: polygon(0 0, 100% 63%, 43% 65%, 0 100%);
+}
+
+.shared-pointer[data-role="owner"] { background: #2d6659; }
+.shared-pointer[data-role="viewer"] { background: #795384; }
+#guest-laser[aria-pressed="true"] { background: #795384; color: white; }
+
 .actions {
   display: flex;
   align-items: center;

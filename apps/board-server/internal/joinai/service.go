@@ -188,6 +188,7 @@ func (active *session) routes() *http.ServeMux {
 	mux.HandleFunc("GET /api/revision", active.forward("revision"))
 	mux.HandleFunc("GET /api/board", active.forward("board"))
 	mux.HandleFunc("PUT /api/board", active.forward("save"))
+	mux.HandleFunc("POST /api/presence", active.forward("presence"))
 	mux.HandleFunc("POST /api/contribution", active.contribute)
 	return mux
 }
@@ -195,21 +196,25 @@ func (active *session) routes() *http.ServeMux {
 func (active *session) forward(op string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var body []byte
-		if op == "save" {
+		if op == "save" || op == "presence" {
 			media, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
 			if media != "application/json" {
 				http.Error(w, "expected application/json", http.StatusUnsupportedMediaType)
 				return
 			}
 			var err error
-			body, err = io.ReadAll(http.MaxBytesReader(w, r.Body, 16<<20))
+			limit := int64(16 << 20)
+			if op == "presence" {
+				limit = 8192
+			}
+			body, err = io.ReadAll(http.MaxBytesReader(w, r.Body, limit))
 			if err != nil || !json.Valid(body) {
 				var limit *http.MaxBytesError
 				if errors.As(err, &limit) {
-					http.Error(w, "board exceeds size limit", http.StatusRequestEntityTooLarge)
+					http.Error(w, "request exceeds size limit", http.StatusRequestEntityTooLarge)
 					return
 				}
-				http.Error(w, "invalid board snapshot", http.StatusBadRequest)
+				http.Error(w, "invalid request body", http.StatusBadRequest)
 				return
 			}
 		}

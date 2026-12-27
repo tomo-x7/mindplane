@@ -407,6 +407,8 @@ func (peer *link) dispatch(message request) response {
 		method, path = http.MethodPost, "/api/guest/chat"
 	case "tools":
 		method, path = http.MethodPost, "/api/guest/tools"
+	case "presence":
+		method, path = http.MethodPost, "/api/guest/presence"
 	case "leave":
 		method, path = http.MethodDelete, "/api/guest/session"
 	default:

@@ -126,7 +126,7 @@ func (remote *remote) request(ctx context.Context, operation string, data json.R
 			return remote.fetch(ctx, http.MethodGet, "revision", nil)
 		case "board":
 			return remote.fetch(ctx, http.MethodGet, "board", nil)
-		case "chat", "tools":
+		case "chat", "tools", "presence":
 			return remote.fetch(ctx, http.MethodPost, operation, data)
 		case "save":
 			return remote.fetch(ctx, http.MethodPut, "board", data)

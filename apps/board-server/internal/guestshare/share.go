@@ -60,13 +60,17 @@ type Share struct {
 	mu          sync.Mutex
 	invites     map[string]*grant
 	sessions    map[[32]byte]*session
+	pointers    map[string]pointerState
 	done        chan struct{}
 	relay       RelayIssuer
 	chatUpdates func(string)
 }
 
 func New(store *board.Store, secure bool) *Share {
-	return &Share{board: store, secure: secure, invites: make(map[string]*grant), sessions: make(map[[32]byte]*session), done: make(chan struct{}), chatUpdates: func(string) {}}
+	return &Share{
+		board: store, secure: secure, invites: make(map[string]*grant), sessions: make(map[[32]byte]*session),
+		pointers: make(map[string]pointerState), done: make(chan struct{}), chatUpdates: func(string) {},
+	}
 }
 
 func (share *Share) OnChatUpdate(fn func(string)) { share.chatUpdates = fn }
@@ -91,6 +95,7 @@ func (share *Share) ReplaceBoard(replace func() error) error {
 	for id := range share.invites {
 		share.dropLocked(id)
 	}
+	clear(share.pointers)
 	return nil
 }
 
@@ -99,6 +104,7 @@ func (share *Share) RegisterOwner(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/share/invitations", share.create)
 	mux.HandleFunc("DELETE /api/share/invitations/{id}", share.revoke)
 	mux.HandleFunc("GET /api/share/events", share.ownerEvents)
+	mux.HandleFunc("POST /api/share/presence", share.presence(true))
 }
 
 func (share *Share) GuestHandler() http.Handler {
@@ -110,6 +116,7 @@ func (share *Share) GuestHandler() http.Handler {
 	mux.HandleFunc("PUT /api/guest/board", share.save)
 	mux.HandleFunc("POST /api/guest/chat", share.chat)
 	mux.HandleFunc("POST /api/guest/tools", share.tools)
+	mux.HandleFunc("POST /api/guest/presence", share.presence(false))
 	mux.HandleFunc("GET /api/guest/events", share.guestEvents)
 	mux.HandleFunc("DELETE /api/guest/session", share.leave)
 	return mux
@@ -352,6 +359,7 @@ func (share *Share) purgeLocked() {
 func (share *Share) dropLocked(id string) {
 	grant := share.invites[id]
 	delete(share.invites, id)
+	delete(share.pointers, id)
 	if grant != nil && grant.cleanup != nil {
 		go grant.cleanup()
 	}
