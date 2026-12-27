@@ -29,13 +29,14 @@ jobs:
       - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
+      - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v5
         with:
           node-version: '24'
-          cache: npm
-      - run: npm ci
-      - run: npm run build
-      - run: npm run test:signaling
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run build
+      - run: pnpm run test:signaling
       - run: go test -tags bundled_web ./...
       - name: Package server, embedded Web UI, and launcher
         shell: bash
@@ -123,6 +124,8 @@ jobs:
         if: steps.release.outputs.current == 'true'
         with:
           node-version: '24'
+      - uses: pnpm/action-setup@v4
+        if: steps.release.outputs.current == 'true'
       - name: Fetch the guest UI from the published Release
         if: steps.release.outputs.current == 'true'
         env:
@@ -157,7 +160,7 @@ jobs:
           deploy_output=$(mktemp "$RUNNER_TEMP/mindplane-wrangler.XXXXXX")
           trap 'rm -f "$secret_file" "$deploy_output"' EXIT
           jq -n '{CREATE_TOKEN: env.MINDPLANE_SIGNAL_CREATE_TOKEN}' > "$secret_file"
-          WRANGLER_OUTPUT_FILE_PATH="$deploy_output" npm exec --yes --package=wrangler@4.177.0 -- wrangler deploy \
+          WRANGLER_OUTPUT_FILE_PATH="$deploy_output" pnpm dlx wrangler@4.177.0 deploy \
             --config services/signaling/wrangler.toml --keep-vars --secrets-file "$secret_file" --tag "$GITHUB_REF_NAME"
           url=$(jq -rs '[.[] | select(.type == "deploy") | .targets[]? | select(test("^https://[a-z0-9.-]+\\.workers\\.dev/?$"))] | first // empty' "$deploy_output")
           if [[ -z "$url" ]]; then

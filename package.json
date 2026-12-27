@@ -1,19 +1,15 @@
 {
   "name": "mindplane",
   "private": true,
+  "packageManager": "pnpm@10.34.10",
   "engines": {
     "node": ">=22.12.0"
   },
-  "workspaces": [
-    "apps/web",
-    "experiments/canvas-sdk",
-    "services/signaling"
-  ],
   "scripts": {
-    "build": "npm run build --workspace @mindplane/web",
-    "dev:canvas": "npm run dev --workspace @mindplane/canvas-sdk-poc",
-    "build:canvas": "npm run build --workspace @mindplane/canvas-sdk-poc",
-    "bench:canvas": "npm run bench --workspace @mindplane/canvas-sdk-poc",
-    "test:signaling": "npm run test --workspace @mindplane/signaling"
+    "build": "pnpm --filter @mindplane/web run build",
+    "dev:canvas": "pnpm --filter @mindplane/canvas-sdk-poc run dev",
+    "build:canvas": "pnpm --filter @mindplane/canvas-sdk-poc run build",
+    "bench:canvas": "pnpm --filter @mindplane/canvas-sdk-poc run bench",
+    "test:signaling": "pnpm --filter @mindplane/signaling run test"
   }
 }

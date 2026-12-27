@@ -55,7 +55,7 @@ type Manager struct {
 
 func Open(builtin, root, publicKeyFile string) (*Manager, error) {
 	if info, err := os.Stat(filepath.Join(builtin, "index.html")); err != nil || !info.Mode().IsRegular() {
-		return nil, fmt.Errorf("Web UI missing in %q; run npm ci and npm run build", builtin)
+		return nil, fmt.Errorf("Web UI missing in %q. Run pnpm install --frozen-lockfile and pnpm run build", builtin)
 	}
 	return OpenFS(os.DirFS(builtin), root, publicKeyFile)
 }

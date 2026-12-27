@@ -9,8 +9,8 @@ Web UI を Board Server と別に更新できます。オーナーが、信頼�
 配布担当者は Ed25519 の秘密鍵を別途管理してください。以下は用意した PEM 鍵でビルド結果を署名するコマンドです。
 
 ```sh
-npm ci
-npm run build
+pnpm install --frozen-lockfile
+pnpm run build
 go run ./apps/board-server/cmd/webpackage -version 1.0.0 \
   -key /path/to/web-signing-private.pem -out mindplane-web-1.0.0.zip
 ```

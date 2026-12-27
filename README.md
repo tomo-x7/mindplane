@@ -4,11 +4,11 @@
 
 ## 起動
 
-Go 1.26 と Node.js 22.12 以降が必要です。リポジトリのルートで実行します。
+Go 1.26、Node.js 22.12 以降、`package.json` に記載の pnpm が必要です。Corepack を使う場合は、初回に `corepack enable pnpm` を実行します。リポジトリのルートで実行します。
 
 ```sh
-npm ci
-npm run build
+pnpm install --frozen-lockfile
+pnpm run build
 go run .
 ```
 
@@ -25,7 +25,7 @@ go run .
 - [SDK 比較 PoC](experiments/canvas-sdk) は Quickdraw と Excalidraw を同じページ構成で試せる独立ワークスペースです。
 - [設計資料](docs) にプロダクト構想と実装方針があります。
 
-Node プロジェクトはルートの npm workspaces と単一のロックファイルで管理します。通常のビルドは Web UI を作成します。SDK 比較は `npm run dev:canvas` で起動します。
+Node プロジェクトはルートの `pnpm-workspace.yaml` と `pnpm-lock.yaml` で管理します。通常のビルドは Web UI を作成します。SDK 比較は `pnpm run dev:canvas` で起動します。
 
 ## 設計と進捗
 

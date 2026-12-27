@@ -5,8 +5,8 @@
 ルートで実行します。
 
 ```sh
-npm ci
-npm run dev:canvas
+pnpm install --frozen-lockfile
+pnpm run dev:canvas
 ```
 
 画面上部で SDK と図形数を選びます。保存先はこの PoC のブラウザ内ストレージです。
@@ -14,9 +14,9 @@ npm run dev:canvas
 ## 自動比較
 
 ```sh
-npx playwright install chromium
-npm run build:canvas
-npm run bench:canvas
+pnpm --filter @mindplane/canvas-sdk-poc exec playwright install chromium
+pnpm run build:canvas
+pnpm run bench:canvas
 ```
 
 既存の Chromium を使う場合は `CHROMIUM_PATH` に実行ファイルのパスを指定してください。ベンチマークはペン描画、ホイール操作、パン・ズーム時のカードの位置、チャット入力と描画の再読み込みを検証してから、フレーム間隔を JSON で出力します。

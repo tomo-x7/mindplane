@@ -23,8 +23,8 @@ Cloudflare アカウントで `workers.dev` のサブドメインを有効にし
 リポジトリルートから実行します。開発用の秘密設定は Cloudflare の `.dev.vars` を使えます。手動で公開運用する場合は Wrangler の `--secrets-file` または Cloudflare の Worker シークレットで `CREATE_TOKEN` を設定します。
 
 ```sh
-npm ci
-npm run build
-npm run test:signaling
-npm exec --yes --package=wrangler@4.177.0 -- wrangler deploy --config services/signaling/wrangler.toml --dry-run
+pnpm install --frozen-lockfile
+pnpm run build
+pnpm run test:signaling
+pnpm dlx wrangler@4.177.0 deploy --config services/signaling/wrangler.toml --dry-run
 ```

@@ -12,9 +12,9 @@ Linux のヘッドレス Chromium 156.0.8078.79、1280 × 800 のビューポー
 Quickdraw の中央値は両方の件数で 16.7 ms でした。3,000 件では一部の試行で p95 が 33.4 ms になりました。[SDK の比較](canvas-sdk.md)
 
 ```sh
-npm ci
-npm run build:canvas
-CHROMIUM_PATH=/usr/bin/chromium npm run bench:canvas
+pnpm install --frozen-lockfile
+pnpm run build:canvas
+CHROMIUM_PATH=/usr/bin/chromium pnpm run bench:canvas
 ```
 
 ## アプリケーション
