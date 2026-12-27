@@ -20,7 +20,7 @@ export function setupChatPanel(cards, context, { available = true, create } = {}
   const mobileToggle = document.querySelector('#toggle-mobile-chats')
   const sheet = document.querySelector('#mobile-chat-sheet')
   const workspace = sidebar.parentElement
-  const mobile = window.matchMedia('(max-width: 720px)')
+  const mobile = window.matchMedia('(max-width: 720px), (pointer: coarse) and (max-height: 540px)')
   const viewport = window.visualViewport
   const history = document.querySelector('#chat-history')
   const list = document.querySelector('#chat-list')
@@ -44,7 +44,10 @@ export function setupChatPanel(cards, context, { available = true, create } = {}
       sidebar.hidden = !available
       if (mobileOpen && !workspace.hasAttribute('data-enclosing')) {
         updateSheetSize()
-        if (!sheet.open) sheet.showModal()
+        if (!sheet.open) {
+          sheet.showModal()
+          sidebar.querySelector('#chat-panel-title').focus({ preventScroll: true })
+        }
       } else if (sheet.open) {
         sheet.close()
       }

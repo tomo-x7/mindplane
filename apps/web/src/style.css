@@ -591,7 +591,7 @@ dialog .primary-button:disabled { opacity: .6; }
 
 #toggle-mobile-chats { display: none; }
 
-@media (max-width: 720px) {
+@media (max-width: 720px), (pointer: coarse) and (max-height: 540px) {
   #chat-rail:not([hidden]) { display: none; }
   #toggle-mobile-chats:not([hidden]) {
     display: grid;
