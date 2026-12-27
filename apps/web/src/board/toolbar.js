@@ -15,7 +15,12 @@ const icons = {
   text: 'M5 6h14M12 6v13m-3 0h6',
   note: 'M5 4h14v11l-5 5H5zM14 20v-5h5M8 9h8m-8 4h4',
   image: 'M4 5h16v14H4zM5 17l5-5 3 3 2-2 4 4M15 9h.1',
-  overflow: 'M5 6h14M5 12h8M5 18h5m6-3v6m-3-3h6',
+  ink: 'M4 17c3-8 7-10 7-5s2 8 5 2l4-8M3 21h18',
+  insert: 'M4 5h10v10H4zM17 10v10m-5-5h10',
+  frame: 'M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5M8 9h8m-8 4h5',
+  diagram: 'M3 4h6v5H3zm12 0h6v5h-6zM9 16h6v5H9zM6 9v4h12V9m-6 4v3',
+  attachment: 'M8 13l6-6a2 2 0 013 3l-7 7a4 4 0 01-6-6l8-8a5 5 0 017 7l-8 8',
+  chat: 'M20 12a7 7 0 01-7 7H5l1.7-3A7 7 0 0113 5m4-3 1.2 3.8L22 7l-3.8 1.2L17 12l-1.2-3.8L12 7l3.8-1.2z',
   menu: 'M12 5h.1m-.1 7h.1m-.1 7h.1',
   fit: 'M9 4H4v5m11-5h5v5m-5 11h5v-5M9 20H4v-5',
   undo: 'M8 5l-4 5 4 5m-4-5h11a5 5 0 010 10',
@@ -34,8 +39,8 @@ const colors = [
 ]
 const shapes = ['長方形', '楕円', '三角形', 'ひし形', '六角形', '星', '雲']
 const grids = ['なし', '方眼', '横罫', 'ドット', '十字', '等角グリッド']
-const compactTools = ['select', 'draw', 'geo']
-const standardTools = [...compactTools, 'hand', 'highlight', 'eraser', 'laser']
+const inkToolIds = ['highlight', 'eraser', 'laser']
+const shapeToolIds = ['line', 'arrow', 'text', 'note']
 
 function icon(name) {
   // These are fixed paths owned by the toolbar.
@@ -46,16 +51,27 @@ function icon(name) {
   return element
 }
 
+function labelIcon(element, label, symbol) {
+  element.replaceChildren()
+  if (symbol) element.append(icon(symbol))
+  element.setAttribute('aria-label', label)
+  element.dataset.tooltip = label
+}
+
+function labelButton(element, label, symbol) {
+  labelIcon(element, label, symbol)
+  const caption = document.createElement('span')
+  caption.className = 'canvas-command-label'
+  caption.textContent = label
+  element.append(caption)
+  return element
+}
+
 function button(label, action, symbol) {
   const element = document.createElement('button')
   element.type = 'button'
-  if (symbol) {
-    element.append(icon(symbol))
-    element.setAttribute('aria-label', label)
-    element.title = label
-  } else {
-    element.textContent = label
-  }
+  if (symbol) labelButton(element, label, symbol)
+  else element.textContent = label
   element.addEventListener('click', action)
   return element
 }
@@ -72,11 +88,16 @@ function addSelect(parent, label, values, names, onChange) {
 
 export function setupCanvasToolbar(editor, { viewer, fit, addChat }) {
   const toolbar = document.querySelector('#canvas-tools')
-  const drawing = toolbar.querySelector('#canvas-drawing-tools')
   const history = toolbar.querySelector('#canvas-history-tools')
-  const overflow = toolbar.querySelector('#canvas-overflow')
+  const navigation = toolbar.querySelector('#canvas-navigation')
+  const ink = toolbar.querySelector('#canvas-ink')
+  const inkMenu = toolbar.querySelector('#canvas-ink-menu')
+  const inkOptions = inkMenu.querySelector('.canvas-tool-panel')
+  const figures = toolbar.querySelector('#canvas-shapes')
+  const insertTools = toolbar.querySelector('#canvas-insert-tools')
   const style = toolbar.querySelector('#canvas-style')
   const insert = toolbar.querySelector('#canvas-insert')
+  const insertOptions = insert.querySelector('.canvas-tool-panel')
   const menu = toolbar.querySelector('#canvas-menu')
   const actions = menu.querySelector('#canvas-menu-actions')
   const stylePanel = style.querySelector('.canvas-tool-panel')
@@ -116,9 +137,7 @@ export function setupCanvasToolbar(editor, { viewer, fit, addChat }) {
     const details = document.createElement('details')
     details.setAttribute('name', 'canvas-tool-menu')
     const summary = document.createElement('summary')
-    summary.append(icon(symbol))
-    summary.setAttribute('aria-label', label)
-    summary.title = label
+    labelIcon(summary, label, symbol)
     details.append(summary)
     setupDisclosure(details)
     return details
@@ -126,7 +145,12 @@ export function setupCanvasToolbar(editor, { viewer, fit, addChat }) {
 
   const geometry = disclosure('図形を選ぶ', 'geo')
   const shapePanel = document.createElement('div')
-  shapePanel.className = 'canvas-tool-panel canvas-tool-options'
+  shapePanel.className = 'canvas-tool-panel'
+  const compactShapes = document.createElement('div')
+  compactShapes.className = 'canvas-tool-options'
+  compactShapes.setAttribute('aria-label', '線と文字')
+  const presetShapes = document.createElement('div')
+  presetShapes.className = 'canvas-tool-options'
   const shapeButtons = GEO_IDS.map((kind, index) => button(shapes[index], edit(() => {
     if (editor.selectedGeoKind() !== undefined) editor.setSelectedGeoKind(kind)
     else {
@@ -135,7 +159,8 @@ export function setupCanvasToolbar(editor, { viewer, fit, addChat }) {
     }
     editor.container.focus({ preventScroll: true })
   })))
-  shapePanel.append(...shapeButtons)
+  presetShapes.append(...shapeButtons)
+  shapePanel.append(compactShapes, presetShapes)
   geometry.append(shapePanel)
 
   const tools = new Map(drawingTools.map(([id, label]) => [id, id === 'geo' ? geometry :
@@ -146,11 +171,26 @@ export function setupCanvasToolbar(editor, { viewer, fit, addChat }) {
         editor.container.focus({ preventScroll: true })
       }
     }), id)]))
-  const overflowList = overflow.querySelector('.canvas-tool-panel')
-  overflow.querySelector('summary').append(icon('overflow'))
-  menu.querySelector('summary').append(icon('menu'))
-  zoom.append(icon('fit'))
+  labelIcon(inkMenu.querySelector('summary'), 'マーカー・消しゴム・レーザー', 'ink')
+  labelIcon(insert.querySelector('summary'), 'キャンバスに追加', 'insert')
+  labelIcon(menu.querySelector('summary'), '表示と書き出し', 'menu')
+  style.querySelector('summary').setAttribute('aria-label', '色とスタイル')
+  style.querySelector('summary').dataset.tooltip = '色とスタイル'
+  labelButton(zoom, '全体を表示', 'fit')
   zoom.addEventListener('click', fit)
+  const insertItems = [
+    tools.get('image'),
+    labelButton(toolbar.querySelector('#add-frame'), 'フレーム', 'frame'),
+    labelButton(toolbar.querySelector('#add-chart'), 'Mermaid 図', 'diagram'),
+    labelButton(toolbar.querySelector('#add-attachment'), '資料を添付', 'attachment'),
+    labelButton(chat, 'AI チャットを追加', 'chat'),
+  ]
+  labelButton(toolbar.querySelector('#guest-laser'), 'レーザー', 'laser')
+  if (!viewer) {
+    navigation.append(tools.get('select'), tools.get('hand'))
+    ink.prepend(tools.get('draw'))
+    figures.append(geometry)
+  }
   help.querySelector('[data-close]').addEventListener('click', () => help.close())
   editor.on('help', () => { if (!help.open) help.showModal() })
 
@@ -192,19 +232,34 @@ export function setupCanvasToolbar(editor, { viewer, fit, addChat }) {
   const grid = addSelect(settingsPanel, 'グリッド', GRID_IDS, grids, (value) => editor.setGrid(value))
   const theme = addSelect(settingsPanel, 'テーマ', ['light', 'dark'], ['ライト', 'ダーク'], (value) => editor.setTheme(value))
 
-  for (const details of [overflow, style, insert, menu]) {
-    setupDisclosure(details, { closeOnAction: details !== style })
+  function positionMenu(details) {
+    if (!details.open) return
+    const panel = details.querySelector('.canvas-tool-panel')
+    const trigger = details.querySelector('summary').getBoundingClientRect()
+    const bar = toolbar.getBoundingClientRect()
+    const centered = trigger.left + (trigger.width - panel.offsetWidth) / 2 - bar.left
+    const left = Math.max(0, Math.min(centered, toolbar.clientWidth - panel.offsetWidth))
+    panel.style.setProperty('--panel-left', `${left}px`)
+  }
+
+  const menus = [inkMenu, style, geometry, insert, menu]
+  for (const details of menus) {
+    if (details !== geometry) setupDisclosure(details, { closeOnAction: details !== style })
+    details.addEventListener('toggle', () => positionMenu(details))
   }
   toolbar.addEventListener('click', () => showNotice(''), { capture: true })
   insert.addEventListener('click', (event) => {
     if (editor.readonly && event.target.closest('button')) event.stopPropagation()
   }, { capture: true })
+  let placingChat = false
   if (addChat) chat.addEventListener('click', async () => {
-    if (editor.readonly || chat.disabled) return
+    if (editor.readonly || placingChat) return
+    placingChat = true
     chat.disabled = true
     try {
       await addChat()
     } finally {
+      placingChat = false
       chat.disabled = editor.readonly
     }
   })
@@ -212,31 +267,40 @@ export function setupCanvasToolbar(editor, { viewer, fit, addChat }) {
   let layout
   function fitControls() {
     const width = toolbar.parentElement.clientWidth
-    const next = width >= 780 ? 'wide' : width >= 520 ? 'standard' : 'compact'
-    toolbar.dataset.dense = String(width < 340)
-    if (next === layout) return
+    const next = width >= 800 ? 'wide' : width >= 650 ? 'standard' : 'compact'
+    toolbar.dataset.dense = String(width < 350)
+    if (next === layout) {
+      menus.forEach(positionMenu)
+      return
+    }
     const focused = toolbar.contains(document.activeElement) && document.activeElement
     layout = next
     toolbar.dataset.layout = layout
     if (viewer) return
-    const primary = layout === 'wide' ? [...tools.keys()] :
-      layout === 'standard' ? standardTools : compactTools
-    drawing.replaceChildren(...[...tools].filter(([id]) => primary.includes(id)).map(([, element]) => element))
-    overflowList.replaceChildren(...[...tools].filter(([id]) => !primary.includes(id)).map(([id, element]) => {
-      if (!element.querySelector('.canvas-overflow-label')) {
-        const label = document.createElement('span')
-        label.className = 'canvas-overflow-label'
-        label.textContent = element.getAttribute('aria-label')
-        element.append(label)
-      }
-      return element
-    }))
-    overflow.hidden = !overflowList.childElementCount
-    overflow.open = false
-    history.hidden = layout !== 'wide'
-    const historyTarget = history.hidden ? menuHistory : history
+    const compact = layout === 'compact'
+    const expandedInsert = layout === 'wide'
+    for (const details of menus) details.open = false
+    for (const id of inkToolIds) {
+      if (compact) inkOptions.append(tools.get(id))
+      else inkMenu.before(tools.get(id))
+    }
+    for (const id of shapeToolIds) {
+      if (compact) compactShapes.append(tools.get(id))
+      else figures.append(tools.get(id))
+    }
+    geometry.querySelector('summary').setAttribute('aria-label', compact ? '図形と文字' : '図形を選ぶ')
+    geometry.querySelector('summary').dataset.tooltip = compact ? '図形と文字' : '図形を選ぶ'
+    compactShapes.hidden = !compact
+    inkMenu.hidden = !compact
+    for (const item of insertItems) {
+      if (expandedInsert) insert.before(item)
+      else insertOptions.append(item)
+    }
+    insert.hidden = expandedInsert
+    history.hidden = compact
+    const historyTarget = compact ? menuHistory : history
     historyTarget.append(undo, redo)
-    if (layout === 'compact') actions.prepend(zoom)
+    if (compact) actions.prepend(zoom)
     else menu.before(zoom)
     if (focused && document.activeElement !== focused) {
       const target = focused.closest('details:not([open])')?.querySelector('summary') ?? focused
@@ -257,7 +321,7 @@ export function setupCanvasToolbar(editor, { viewer, fit, addChat }) {
       }
     }
     geometry.dataset.active = String(editor.tool === 'geo')
-    overflow.dataset.active = String(overflowList.contains(tools.get(editor.tool)))
+    inkMenu.dataset.active = String(inkToolIds.includes(editor.tool))
     const chosenShape = editor.selectedGeoKind() ?? editor.geoKind
     shapeButtons.forEach((item, index) => item.setAttribute('aria-pressed', String(chosenShape === GEO_IDS[index])))
     colorButtons.forEach((item, index) => {
@@ -266,14 +330,17 @@ export function setupCanvasToolbar(editor, { viewer, fit, addChat }) {
       item.setAttribute('aria-pressed', String(current.color === color))
     })
     for (const [key, select] of styleFields) select.value = current[key] ?? ''
-    for (const item of [style, insert, geometry]) {
+    for (const item of [style, insert, geometry, inkMenu]) {
       item.inert = readonly
       if (readonly) item.open = false
     }
     style.hidden = viewer
-    insert.hidden = viewer
+    ink.hidden = viewer
+    figures.hidden = viewer
+    insertTools.hidden = viewer
+    for (const item of insertItems) item.disabled = readonly
     chat.hidden = !addChat || viewer
-    chat.disabled = readonly
+    chat.disabled = readonly || placingChat
     menu.hidden = viewer
     undo.disabled = readonly || !editor.store.canUndo
     redo.disabled = readonly || !editor.store.canRedo

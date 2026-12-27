@@ -52,30 +52,35 @@
             <button id="undo-ai-edit" type="button" hidden>AI 編集を元に戻す</button>
           </div>
           <div id="canvas-tools" role="group" aria-label="描画ツールバー" hidden>
-            <div id="canvas-history-tools" class="canvas-tool-group" hidden></div>
-            <div id="canvas-drawing-tools" class="canvas-tool-group"></div>
-            <details id="canvas-overflow" name="canvas-tool-menu" hidden>
-              <summary aria-label="ほかの描画ツール" title="ほかの描画ツール"></summary>
-              <div class="canvas-tool-panel canvas-tool-options" aria-label="描画ツール"></div>
-            </details>
-            <details id="canvas-style" name="canvas-tool-menu" hidden>
-              <summary aria-label="色とスタイル" title="色とスタイル"><span id="canvas-current-color" aria-hidden="true"></span></summary>
-              <div class="canvas-tool-panel" aria-label="色とスタイル"></div>
-            </details>
-            <div id="canvas-board-tools" class="canvas-tool-group">
+            <div id="canvas-history-tools" class="canvas-tool-group" role="group" aria-label="履歴" hidden></div>
+            <div id="canvas-navigation" class="canvas-tool-group" role="group" aria-label="選択と移動"></div>
+            <div id="canvas-ink" class="canvas-tool-group" role="group" aria-label="手描き">
+              <details id="canvas-style" name="canvas-tool-menu" hidden>
+                <summary><span id="canvas-current-color" aria-hidden="true"></span></summary>
+                <div class="canvas-tool-panel" aria-label="色とスタイル"></div>
+              </details>
+              <details id="canvas-ink-menu" name="canvas-tool-menu" hidden>
+                <summary></summary>
+                <div class="canvas-tool-panel canvas-tool-options" aria-label="手描きツール"></div>
+              </details>
+            </div>
+            <div id="canvas-shapes" class="canvas-tool-group" role="group" aria-label="図形と文字"></div>
+            <div id="canvas-insert-tools" class="canvas-tool-group" role="group" aria-label="追加">
               <details id="canvas-insert" name="canvas-tool-menu" hidden>
-                <summary aria-label="キャンバスに追加" title="キャンバスに追加"><span aria-hidden="true">＋</span><span class="canvas-tool-label">追加</span></summary>
-                <div class="canvas-tool-panel canvas-tool-options">
+                <summary></summary>
+                <div class="canvas-tool-panel canvas-tool-options" aria-label="追加">
                   <button id="add-frame" type="button">フレーム</button>
                   <button id="add-chart" type="button">Mermaid 図</button>
                   <button id="add-attachment" type="button" hidden>資料を添付</button>
+                  <button id="add-canvas-chat" type="button" hidden>AI チャットを追加</button>
                 </div>
               </details>
-              <button id="add-canvas-chat" type="button" aria-label="AI チャットを追加" title="AI チャットを追加" hidden><span aria-hidden="true">✦</span><span class="canvas-tool-label">AI チャット</span></button>
+            </div>
+            <div id="canvas-board-tools" class="canvas-tool-group" role="group" aria-label="表示と書き出し">
               <button id="guest-laser" type="button" aria-pressed="false" hidden>レーザー</button>
-              <button id="zoom-to-content" type="button" aria-label="全体を表示" title="全体を表示"></button>
+              <button id="zoom-to-content" type="button"></button>
               <details id="canvas-menu" name="canvas-tool-menu" hidden>
-                <summary aria-label="描画メニュー" title="描画メニュー"></summary>
+                <summary></summary>
                 <div class="canvas-tool-panel">
                   <div id="canvas-menu-actions" class="canvas-tool-options"></div>
                   <div id="canvas-view-settings"></div>

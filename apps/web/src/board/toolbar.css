@@ -12,7 +12,7 @@
   transform: translateX(-50%);
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: 0;
   width: max-content;
   padding: 5px 7px;
   border: 1px solid var(--toolbar-border);
@@ -32,10 +32,16 @@
   --toolbar-on-ink: #193023;
 }
 #canvas-tools[data-dense="true"] { --toolbar-size: 28px; padding-inline: 4px; }
-.canvas-tool-group { display: flex; align-items: center; gap: 2px; }
+.canvas-tool-group { display: flex; align-items: center; gap: 1px; }
 .canvas-tool-group:empty { display: none; }
-.canvas-tool-group + .canvas-tool-group, #canvas-board-tools:not(:first-child) {
-  padding-inline-start: 3px;
+.canvas-tool-group:not([hidden], :empty) ~ .canvas-tool-group:not([hidden], :empty) {
+  margin-inline-start: 4px;
+  padding-inline-start: 4px;
+  border-inline-start: 1px solid var(--toolbar-border);
+}
+#canvas-tools[data-dense="true"] .canvas-tool-group:not([hidden], :empty) ~ .canvas-tool-group:not([hidden], :empty) {
+  margin-inline-start: 2px;
+  padding-inline-start: 2px;
 }
 #canvas-tools button, #canvas-tools summary {
   display: flex;
@@ -66,12 +72,44 @@
 }
 #canvas-tools button:disabled { opacity: .43; cursor: default; }
 .canvas-tool-icon, .canvas-tool-icon svg { display: block; width: 17px; height: 17px; flex: none; }
-#canvas-tools:not([data-layout="wide"]) .canvas-tool-label { display: none; }
-#canvas-drawing-tools .canvas-overflow-label { display: none; }
+#canvas-tools .canvas-command-label { display: none; }
+#canvas-tools .canvas-tool-panel .canvas-command-label { display: inline; }
+#canvas-tools [data-tooltip] { position: relative; }
+#canvas-tools [data-tooltip]:focus-visible::after {
+  content: attr(data-tooltip);
+  position: absolute;
+  inset: auto auto calc(100% + .55rem) 50%;
+  z-index: 2;
+  transform: translateX(-50%);
+  padding: .26rem .42rem;
+  border-radius: .35rem;
+  background: var(--toolbar-ink);
+  color: var(--toolbar-bg);
+  font-size: .72rem;
+  pointer-events: none;
+}
+@media (hover: hover) {
+  #canvas-tools [data-tooltip]:not(:disabled):hover::after {
+    content: attr(data-tooltip);
+    position: absolute;
+    inset: auto auto calc(100% + .55rem) 50%;
+    z-index: 2;
+    transform: translateX(-50%);
+    padding: .26rem .42rem;
+    border-radius: .35rem;
+    background: var(--toolbar-ink);
+    color: var(--toolbar-bg);
+    font-size: .72rem;
+    pointer-events: none;
+  }
+}
+#canvas-tools details[open] > summary::after,
+#canvas-tools .canvas-tool-panel [data-tooltip]::after { content: none; }
 
 .canvas-tool-panel {
   position: absolute;
-  inset: auto 0 calc(100% + .48rem) auto;
+  inset: auto auto calc(100% + .48rem) var(--panel-left, 0px);
+  width: max-content;
   display: grid;
   gap: .3rem;
   min-width: min(10rem, 100%);
@@ -94,6 +132,10 @@
   gap: .6rem;
   padding: .2rem .25rem;
   font-size: .75rem;
+}
+#canvas-tools #canvas-shapes .canvas-tool-options:not([hidden]) + .canvas-tool-options {
+  padding-top: .3rem;
+  border-top: 1px solid var(--toolbar-border);
 }
 .canvas-tool-panel select {
   max-width: 8rem;
