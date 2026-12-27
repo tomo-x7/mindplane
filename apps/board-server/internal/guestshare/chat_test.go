@@ -79,6 +79,9 @@ func TestGuestAIKeepsConversationOnHostWithScopedOwnership(t *testing.T) {
 	call(guest, "POST", chatAPI, ChatRequest{Action: "create", Chat: guestID, Title: "Guest", Source: hostID}, first, http.StatusNotFound)
 	call(guest, "POST", chatAPI, ChatRequest{Action: "create", Chat: guestID, Title: "Guest"}, first, http.StatusOK)
 	call(guest, "POST", chatAPI, ChatRequest{Action: "read", Chat: guestID}, other, http.StatusNotFound)
+	reference := ChatRequest{Action: "context", Chat: guestID, Targets: []board.ContextTarget{{Kind: "chat", TargetID: hostID}}}
+	call(guest, "POST", chatAPI, reference, other, http.StatusForbidden)
+	call(guest, "POST", chatAPI, reference, first, http.StatusBadRequest)
 	begin := ChatRequest{Action: "begin", Chat: guestID, Turn: "turn-0001", Text: "Guest question"}
 	call(guest, "POST", chatAPI, begin, other, http.StatusForbidden)
 	prompt := call(guest, "POST", chatAPI, begin, first, http.StatusOK)

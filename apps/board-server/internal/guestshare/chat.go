@@ -15,16 +15,18 @@ var (
 )
 
 type ChatRequest struct {
-	Action  string  `json:"action"`
-	Chat    string  `json:"chat"`
-	Turn    string  `json:"turn,omitempty"`
-	Message string  `json:"message,omitempty"`
-	Title   string  `json:"title,omitempty"`
-	Source  string  `json:"source,omitempty"`
-	Text    string  `json:"text,omitempty"`
-	Status  string  `json:"status,omitempty"`
-	X       float64 `json:"x,omitempty"`
-	Y       float64 `json:"y,omitempty"`
+	Action          string                `json:"action"`
+	Chat            string                `json:"chat"`
+	Turn            string                `json:"turn,omitempty"`
+	Message         string                `json:"message,omitempty"`
+	Title           string                `json:"title,omitempty"`
+	Source          string                `json:"source,omitempty"`
+	Text            string                `json:"text,omitempty"`
+	Status          string                `json:"status,omitempty"`
+	X               float64               `json:"x,omitempty"`
+	Y               float64               `json:"y,omitempty"`
+	Targets         []board.ContextTarget `json:"targets,omitempty"`
+	RemoveReference string                `json:"removeReference,omitempty"`
 }
 
 type ChatResult struct {
@@ -89,6 +91,8 @@ func (share *Share) applyChat(actor board.GuestActor, request ChatRequest) (resu
 		result.ChatState, err = share.board.GuestChat(actor, request.Chat)
 	case "place":
 		err = share.board.PlaceGuestChat(actor, request.Chat, request.X, request.Y)
+	case "context":
+		result.ChatState, err = share.board.ChangeGuestContext(actor, request.Chat, request.Targets, request.RemoveReference)
 	case "begin":
 		request.Text = strings.TrimSpace(request.Text)
 		if !turnID.MatchString(request.Turn) || request.Text == "" || len(request.Text) > 32<<10 {

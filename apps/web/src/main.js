@@ -3,6 +3,7 @@ import '@quickdrawjs/core/quickdraw.css'
 import './style.css'
 import { canvasCards } from './board/canvas-cards.js'
 import { setupAttachments } from './board/attachments.js'
+import { setupContextLasso } from './board/context-lasso.js'
 import { maxSnapshotBytes } from './board/limits.js'
 import { setupCharts } from './board/charts.js'
 import { setupChats } from './chat/chats.js'
@@ -89,6 +90,7 @@ async function openBoard(guest) {
 
   function boardReplaced() {
     conflict = true
+    context.stopLasso()
     stopPlayback()
     presence.stop()
     clearTimeout(timer)
@@ -232,9 +234,10 @@ async function openBoard(guest) {
     scheduleSave()
   }
 
-  const context = setupContext(initial, store, editor, changed, Boolean(guest))
   store.listen(changed, { source: 'user' })
   const cards = canvasCards(editor, document.querySelector('#cards'))
+  const lasso = viewer ? null : setupContextLasso(editor, store, cards, initial)
+  const context = setupContext(initial, store, editor, changed, Boolean(guest), lasso)
   const presence = setupPresence(editor, guest, boardEpoch, cards.scheduleLayout)
   setNarrationRenderer(presence.setNarrationStrokes)
   const { sync: syncCharts, fromAnswer } = setupCharts(initial.objects, cards, changed, viewer)
@@ -286,6 +289,7 @@ async function openBoard(guest) {
     }
     if (guest.prefix) {
       watchNativeGuest(guest, (incoming) => receiveRevision(incoming, 'guest'), () => {
+        context.stopLasso()
         stopPlayback()
         presence.stop()
         editor.setReadonly(true)
@@ -299,6 +303,7 @@ async function openBoard(guest) {
       guest.peer.subscribe((revision) => receiveRevision(revision, 'guest'))
       guest.peer.onClose(() => {
         if (guest.relay) {
+          context.stopLasso()
           stopPlayback()
           presence.stop()
           editor.setReadonly(true)

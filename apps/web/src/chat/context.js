@@ -5,7 +5,7 @@ const shapeLabels = {
   text: 'テキスト', note: '付箋', image: '画像',
 }
 
-export function setupContext(board, store, editor, changed, readOnly = false) {
+export function setupContext(board, store, editor, changed, readOnly = false, lasso) {
   const dialog = document.querySelector('#context-dialog')
   const select = document.querySelector('#context-target')
   const mode = document.querySelector('#context-mode')
@@ -16,6 +16,7 @@ export function setupContext(board, store, editor, changed, readOnly = false) {
   memoryDialog.querySelector('[type=submit]').hidden = readOnly
   const encoder = new TextEncoder()
   let editingChat
+  let editingSave
   let targetGroups
   let viewed
   let frame
@@ -63,8 +64,9 @@ export function setupContext(board, store, editor, changed, readOnly = false) {
     return value.shape.props?.text ?? value.shape.props?.label ?? shapeLabels[value.shape.type] ?? '描画'
   }
 
-  function open(chat) {
+  function open(chat, save) {
     editingChat = chat
+    editingSave = save
     targetGroups = []
     select.replaceChildren()
     const placeholder = new Option('参照先を選択', '', true, true)
@@ -91,24 +93,50 @@ export function setupContext(board, store, editor, changed, readOnly = false) {
     group('チャット', Object.values(board.chats).filter((other) => other.id !== chat.id), 'chat', (other) => other.title)
     group('描画', store.shapes(), 'drawing', drawingTitle)
     mode.value = 'live'
+    mode.hidden = dialog.querySelector('[for="context-mode"]').hidden = Boolean(save)
     error.textContent = targetGroups.length ? '' : '参照できる描画、図、チャットがありません。'
     error.hidden = targetGroups.length > 0
     dialog.querySelector('[type="submit"]').disabled = targetGroups.length === 0
     dialog.showModal()
   }
 
-  function panel(chat) {
+  function panel(chat, { save, focusQuestion } = {}) {
+    lasso?.stop(false)
     const section = document.createElement('section')
     section.className = 'chat-context'
     section.setAttribute('aria-label', 'チャットのコンテキスト')
     const button = document.createElement('button')
     button.type = 'button'
     button.textContent = 'コンテキストを追加'
-    button.addEventListener('click', () => open(chat))
+    button.addEventListener('click', () => open(chat, save))
     const list = document.createElement('ul')
     list.className = 'context-list'
-    section.append(button, list)
-    viewed = { chat, list }
+    const notice = document.createElement('p')
+    notice.setAttribute('role', 'status')
+    notice.hidden = true
+    section.append(button)
+    if (lasso) {
+      const enclose = document.createElement('button')
+      enclose.type = 'button'
+      enclose.textContent = '囲んで質問'
+      enclose.addEventListener('click', () => lasso.start(chat.id, enclose, async (targets, limited) => {
+        notice.hidden = true
+        enclose.disabled = true
+        try {
+          await addReferences(chat, targets, 'live', save)
+          notice.textContent = limited ? '中心に近い8件を追加しました。' : `参照先 ${targets.length} 件を追加しました。`
+          focusQuestion?.()
+        } catch (failure) {
+          notice.textContent = failure.message
+        } finally {
+          notice.hidden = false
+          enclose.disabled = false
+        }
+      }))
+      section.append(enclose)
+    }
+    section.append(notice, list)
+    viewed = { chat, list, save, notice }
     fingerprint = undefined
     refresh()
     return section
@@ -145,10 +173,21 @@ export function setupContext(board, store, editor, changed, readOnly = false) {
       remove.type = 'button'
       remove.textContent = '外す'
       remove.setAttribute('aria-label', `「${entry.label}」の参照を外す`)
-      remove.addEventListener('click', () => {
-        chat.references = chat.references.filter((ref) => ref.id !== entry.id)
-        changed()
-        refresh()
+      remove.addEventListener('click', async () => {
+        const current = viewed
+        remove.disabled = true
+        try {
+          if (current.save) await current.save({ removeReference: entry.id })
+          else {
+            chat.references = chat.references.filter((ref) => ref.id !== entry.id)
+            changed()
+          }
+          refresh()
+        } catch (failure) {
+          current.notice.textContent = failure.message
+          current.notice.hidden = false
+          remove.disabled = false
+        }
       })
       row.append(details, remove)
       list.append(row)
@@ -164,38 +203,52 @@ export function setupContext(board, store, editor, changed, readOnly = false) {
     })
   }
 
-  document.querySelector('#context-form').addEventListener('submit', (event) => {
-    event.preventDefault()
-    const targets = targetGroups?.[Number(select.value)]
-    if (!targets || select.value === '') return
+  async function addReferences(chat, targets, selectedMode, save) {
+    if (save) {
+      await save({ targets })
+      refresh()
+      return
+    }
     const references = []
-    error.hidden = true
     for (const target of targets) {
       const resolved = resolve(target)
-      if (!resolved) {
-        error.textContent = '参照先が見つかりません。選び直してください。'
-        error.hidden = false
-        return
-      }
-      const ref = { id: `context:${crypto.randomUUID()}`, ...target, mode: mode.value }
+      if (!resolved) throw new Error('参照先が見つかりません。選び直してください。')
+      const ref = { id: `context:${crypto.randomUUID()}`, ...target, mode: selectedMode }
       if (ref.mode === 'snapshot') {
         const serialized = JSON.stringify(resolved.value)
         // Match the HTML-safe escaping used by the board server's JSON encoder.
         const encoded = serialized.replace(/[<>&\u2028\u2029]/g, (character) =>
           `\\u${character.charCodeAt(0).toString(16).padStart(4, '0')}`)
         if (encoder.encode(encoded).length > maxSnapshotBytes) {
-          error.textContent = 'スナップショットに収まらないため、変更に追従する参照を選んでください。'
-          error.hidden = false
-          return
+          throw new Error('スナップショットに収まらないため、変更に追従する参照を選んでください。')
         }
         ref.snapshot = { title: resolved.title, value: JSON.parse(serialized) }
       }
       references.push(ref)
     }
-    editingChat.references = [...(editingChat.references ?? []), ...references]
+    const existing = (chat.references ?? []).filter((ref) => ref.mode !== 'live' || selectedMode !== 'live' ||
+      !targets.some((target) => target.kind === ref.kind && target.targetId === ref.targetId))
+    chat.references = [...existing, ...references]
     changed()
     refresh()
-    dialog.close()
+  }
+
+  document.querySelector('#context-form').addEventListener('submit', async (event) => {
+    event.preventDefault()
+    const targets = targetGroups?.[Number(select.value)]
+    const submit = dialog.querySelector('[type="submit"]')
+    if (!targets || select.value === '' || submit.disabled) return
+    error.hidden = true
+    submit.disabled = true
+    try {
+      await addReferences(editingChat, targets, mode.value, editingSave)
+      dialog.close()
+    } catch (failure) {
+      error.textContent = failure.message
+      error.hidden = false
+    } finally {
+      submit.disabled = false
+    }
   })
 
   document.querySelector('#edit-memory').addEventListener('click', () => {
@@ -215,5 +268,5 @@ export function setupContext(board, store, editor, changed, readOnly = false) {
   for (const element of [dialog, memoryDialog]) {
     element.querySelector('[data-close]').addEventListener('click', () => element.close())
   }
-  return { panel, scheduleRefresh }
+  return { panel, scheduleRefresh, stopLasso: () => lasso?.stop(false) }
 }

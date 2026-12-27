@@ -46,9 +46,10 @@ func (turn Turn) valid() bool {
 
 // ChatState contains the authoritative transcript and most recent submission.
 type ChatState struct {
-	Messages   []Message `json:"messages"`
-	Turn       *Turn     `json:"turn"`
-	SourceChat string    `json:"sourceChatId,omitempty"`
+	Messages   []Message          `json:"messages"`
+	Turn       *Turn              `json:"turn"`
+	SourceChat string             `json:"sourceChatId,omitempty"`
+	References []contextReference `json:"references,omitempty"`
 }
 
 // Chat reads a transcript independently of the canvas edit revision.

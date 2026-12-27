@@ -30,7 +30,10 @@ func (board *Store) GuestBoard(shareDiscussion bool, owner string) GuestBoard {
 	}
 	for id, chat := range state.Chats {
 		if shareDiscussion || (owner != "" && chat.GuestOwner == owner) {
-			chat.References, chat.LastTurn = nil, nil
+			chat.LastTurn = nil
+			if owner == "" || chat.GuestOwner != owner {
+				chat.References = nil
+			}
 			view.Chats[id] = chat
 		}
 	}

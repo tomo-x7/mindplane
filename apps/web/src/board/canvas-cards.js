@@ -158,6 +158,12 @@ export function canvasCards(editor, layer) {
     return { x: center.x - width / 2, y: center.y - height / 2 }
   }
 
+  function itemBounds() {
+    return [...cards].filter(([, card]) => card.visible).map(([id, card]) => ({
+      id, bounds: { x: card.position.x, y: card.position.y, w: card.element.offsetWidth, h: card.element.offsetHeight },
+    }))
+  }
+
   function clampPosition(value) {
     return Math.max(-maxPosition, Math.min(maxPosition, value))
   }
@@ -177,5 +183,5 @@ export function canvasCards(editor, layer) {
     editor.container.dispatchEvent(new WheelEvent('wheel', event))
   }, { passive: false })
   new ResizeObserver(scheduleLayout).observe(layer)
-  return { mount, remove, fit, centered, fromScreen, scheduleLayout }
+  return { mount, remove, fit, centered, fromScreen, scheduleLayout, itemBounds }
 }

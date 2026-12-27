@@ -148,6 +148,11 @@ export function setupGuestChats(board, cards, context, session, provider, flush,
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data),
       })
       if (!res.ok) throw new Error('ホストのボードに保存できませんでした')
+      if (data.action === 'context' && board.chats[data.chat]) {
+        const result = await res.json()
+        board.chats[data.chat].references = result.references ?? []
+        context.scheduleRefresh()
+      }
       if (data.action === 'create') {
         board.chats[data.chat] ??= {
           id: data.chat, title: data.title, guestOwner: session.id, messages: [],
@@ -202,6 +207,16 @@ export function setupGuestChats(board, cards, context, session, provider, flush,
       current.append(controls)
     }
     selectedView = conversation(chat)
+    if (writable(chat)) {
+      current.append(context.panel(chat, {
+        save: async (change) => {
+          if (!await contribute({ action: 'context', chat: chat.id, ...change })) {
+            throw new Error('参照先をホストのボードに保存できませんでした')
+          }
+        },
+        focusQuestion: () => current.querySelector('.chat-composer textarea')?.focus(),
+      }))
+    } else context.stopLasso()
     current.append(...selectedView.nodes)
     update()
     refresh(id)

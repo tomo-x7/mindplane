@@ -560,3 +560,33 @@ dialog select {
 }
 
 #managed-provider-settings { margin-block-start: .8rem; }
+
+.context-lasso {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+}
+
+.context-lasso canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  cursor: crosshair;
+}
+
+.context-lasso-hint {
+  position: absolute;
+  inset: .6rem auto auto 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: .65rem;
+  max-width: calc(100% - 1.2rem);
+  padding: .45rem .6rem;
+  border: 1px solid #b4cbc5;
+  border-radius: .5rem;
+  background: #f8fdfa;
+}
+
+.context-lasso-hint button { flex-shrink: 0; }

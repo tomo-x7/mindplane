@@ -370,7 +370,8 @@ export function setupChats(chats, views, cards, context, changed, flush, provide
     controls.append(fork)
     const view = conversation(chat)
     current.replaceChildren(heading, controls)
-    if (!chat.guestOwner) current.append(context.panel(chat))
+    if (!chat.guestOwner) current.append(context.panel(chat, { focusQuestion: () => view.input?.querySelector('textarea')?.focus() }))
+    else context.stopLasso()
     current.append(view.history)
     if (view.input) current.append(view.input)
     sidebarView = view.update

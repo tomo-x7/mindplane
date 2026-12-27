@@ -255,13 +255,17 @@ func (active *session) contribute(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &input, 4096) {
 		return
 	}
-	if input.Action != "create" && input.Action != "place" {
+	if input.Action != "create" && input.Action != "place" && input.Action != "context" {
 		http.Error(w, "invalid contribution", http.StatusBadRequest)
 		return
 	}
-	_, err := active.remote.chat(input)
+	result, err := active.remote.chat(input)
 	if err != nil {
 		http.Error(w, "host did not save the contribution", http.StatusBadGateway)
+		return
+	}
+	if input.Action == "context" {
+		reply(w, http.StatusOK, result)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
