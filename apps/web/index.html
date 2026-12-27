@@ -13,6 +13,7 @@
         <h1>Mindplane</h1>
         <button id="manage-boards" type="button" aria-label="ボード一覧" title="ボードを切り替える" hidden>ボード一覧</button>
       </div>
+      <button id="toggle-mobile-chats" type="button" aria-label="AI チャットを開く" aria-controls="chat-panel" aria-haspopup="dialog" aria-expanded="false" title="AI チャットを開く" hidden><span aria-hidden="true">✦</span></button>
       <div class="actions" hidden>
         <button id="share-board" type="button" hidden>共有</button>
         <button id="join-ai" type="button" hidden>招待リンクで参加</button>
@@ -110,6 +111,7 @@
           <small aria-hidden="true">AI</small>
         </button>
       </nav>
+      <dialog id="mobile-chat-sheet" aria-labelledby="chat-panel-title"></dialog>
     </div>
     <dialog id="canvas-shortcuts" aria-labelledby="canvas-shortcuts-title">
       <header class="dialog-header">

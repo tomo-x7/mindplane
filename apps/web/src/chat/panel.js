@@ -17,6 +17,11 @@ export function setupChatPanel(cards, context, { available = true, create } = {}
   const sidebar = document.querySelector('#chat-panel')
   const rail = document.querySelector('#chat-rail')
   const toggle = document.querySelector('#toggle-chats')
+  const mobileToggle = document.querySelector('#toggle-mobile-chats')
+  const sheet = document.querySelector('#mobile-chat-sheet')
+  const workspace = sidebar.parentElement
+  const mobile = window.matchMedia('(max-width: 720px)')
+  const viewport = window.visualViewport
   const history = document.querySelector('#chat-history')
   const list = document.querySelector('#chat-list')
   const current = document.querySelector('#current-chat')
@@ -24,33 +29,70 @@ export function setupChatPanel(cards, context, { available = true, create } = {}
   const newChat = document.querySelector('#new-chat')
   const inputs = new Map()
 
+  let desktopOpen = available
+  let mobileOpen = false
+
+  function updateSheetSize() {
+    if (!viewport || !mobileOpen) return
+    sheet.style.setProperty('--chat-viewport-top', `${viewport.offsetTop}px`)
+    sheet.style.setProperty('--chat-viewport-height', `${viewport.height}px`)
+  }
+
+  function renderPanel() {
+    if (mobile.matches) {
+      if (sidebar.parentElement !== sheet) sheet.append(sidebar)
+      sidebar.hidden = !available
+      if (mobileOpen && !workspace.hasAttribute('data-enclosing')) {
+        updateSheetSize()
+        if (!sheet.open) sheet.showModal()
+      } else if (sheet.open) {
+        sheet.close()
+      }
+    } else {
+      if (sheet.open) sheet.close()
+      if (sidebar.parentElement !== workspace) rail.before(sidebar)
+      sidebar.hidden = !desktopOpen
+    }
+    toggle.setAttribute('aria-expanded', String(desktopOpen))
+    toggle.title = desktopOpen ? 'チャットを閉じる' : 'チャットを開く'
+    mobileToggle.setAttribute('aria-expanded', String(sheet.open))
+    cards.scheduleLayout()
+  }
+
   function show(open) {
     if (!available) return
-    sidebar.hidden = !open
-    toggle.setAttribute('aria-expanded', String(open))
-    toggle.title = open ? 'チャットを閉じる' : 'チャットを開く'
+    if (mobile.matches) mobileOpen = open
+    else desktopOpen = open
     if (!open) {
       history.open = false
       context.stopLasso()
     }
-    cards.scheduleLayout()
+    renderPanel()
   }
 
   function close() {
     show(false)
-    toggle.focus()
+    const trigger = mobile.matches ? mobileToggle : toggle
+    trigger.focus({ preventScroll: true })
   }
 
   rail.hidden = !available
+  mobileToggle.hidden = !available
   newChat.hidden = !create
   if (create) newChat.addEventListener('click', () => {
     history.open = false
     create()
   })
-  toggle.addEventListener('click', () => show(sidebar.hidden))
+  toggle.addEventListener('click', () => show(!desktopOpen))
+  mobileToggle.addEventListener('click', () => show(!mobileOpen))
   document.querySelector('#close-chats').addEventListener('click', close)
+  sheet.addEventListener('cancel', (event) => {
+    event.preventDefault()
+    close()
+  })
   sidebar.addEventListener('keydown', (event) => {
     if (event.key !== 'Escape' || !history.open) return
+    event.preventDefault()
     event.stopPropagation()
     history.open = false
     history.querySelector('summary').focus()
@@ -58,7 +100,14 @@ export function setupChatPanel(cards, context, { available = true, create } = {}
   document.addEventListener('pointerdown', (event) => {
     if (!history.contains(event.target)) history.open = false
   })
-  show(true)
+  mobile.addEventListener('change', () => {
+    history.open = false
+    renderPanel()
+  })
+  workspace.addEventListener('chat-context-mode', renderPanel)
+  viewport?.addEventListener('resize', updateSheetSize)
+  viewport?.addEventListener('scroll', updateSheetSize)
+  renderPanel()
 
   function renderHistory(chats, selected, open, customize) {
     list.replaceChildren()
@@ -90,7 +139,7 @@ export function setupChatPanel(cards, context, { available = true, create } = {}
 
   return {
     current, show, renderHistory,
-    get visible() { return !sidebar.hidden },
+    get visible() { return mobile.matches ? sheet.open : !sidebar.hidden },
     notify(message = '') {
       notice.textContent = message
       notice.hidden = !message

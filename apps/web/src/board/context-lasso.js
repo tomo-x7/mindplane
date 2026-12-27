@@ -61,12 +61,18 @@ export function setupContextLasso(editor, store, cards, board) {
     }
   }
 
+  function setEnclosing(active) {
+    if (!workspace || workspace.hasAttribute('data-enclosing') === active) return
+    workspace.toggleAttribute('data-enclosing', active)
+    workspace.dispatchEvent(new Event('chat-context-mode'))
+  }
+
   function stop(restoreFocus = true) {
     const previous = session
     session = pointer = undefined
     points = []
     overlay.hidden = true
-    workspace?.removeAttribute('data-enclosing')
+    setEnclosing(false)
     if (restoreFocus && previous?.button.isConnected) previous.button.focus()
   }
 
@@ -161,7 +167,7 @@ export function setupContextLasso(editor, store, cards, board) {
       session = { chatID, button, finish }
       status.textContent = '質問したい対象をペンで囲んでください。'
       overlay.hidden = false
-      workspace?.setAttribute('data-enclosing', '')
+      setEnclosing(true)
       draw()
       cancel.focus({ preventScroll: true })
     },
