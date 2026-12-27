@@ -23,6 +23,7 @@ import { setupPresence } from './share/presence.js'
 import { boardPath } from './board/path.js'
 import { setupBoards } from './owner/boards.js'
 import { setNarrationRenderer, stopPlayback } from './chat/voice.js'
+import { setupDisclosure } from './ui/disclosure.js'
 
 const status = document.querySelector('#status')
 const retry = document.querySelector('#retry')
@@ -84,7 +85,7 @@ async function openBoard(guest) {
   let toolRevision = 0
   let toolChange
   let remoteKind
-  let syncChats
+  let chatUI
   const undo = document.querySelector('#undo-ai-edit')
   let changes = 0
   let savedChanges = 0
@@ -228,7 +229,7 @@ async function openBoard(guest) {
     syncFrames()
     syncAttachments()
     context.scheduleRefresh()
-    syncChats()
+    chatUI.sync()
     if (!guest) {
       const state = document.querySelector('#ai-board-status')
       state.textContent = remoteKind === 'tool' ?
@@ -300,7 +301,7 @@ async function openBoard(guest) {
   const provider = await loadingProvider
   if (guest) {
     showGuestMode(guest)
-    syncChats = setupGuestChats(initial, cards, context, guest, provider, flush, extract)
+    chatUI = setupGuestChats(initial, cards, context, guest, provider, flush, extract)
     function watchHTTPS() {
       const guestEvents = new EventSource(boardPath('/api/guest/events'))
       guestEvents.addEventListener('message', (event) => receiveRevision(Number(event.data), 'guest'))
@@ -345,7 +346,7 @@ async function openBoard(guest) {
       watchHTTPS()
     }
   } else {
-    syncChats = setupChats(initial.chats, initial.views, cards, context, changed, flush, provider, extract, { boardEpoch, boardReplaced })
+    chatUI = setupChats(initial.chats, initial.views, cards, context, changed, flush, provider, extract, { boardEpoch, boardReplaced })
     setupSharing((incoming) => receiveRevision(incoming, 'canvas'), deltaEnabled)
     setupBoards(flush)
     document.querySelector('#download-board').href = boardPath('/api/board/archive')
@@ -420,7 +421,30 @@ async function openBoard(guest) {
     })
   }
   cards.fit()
+  const canvasTools = document.querySelector('#canvas-tools')
+  const insert = document.querySelector('#canvas-insert')
+  const addChat = document.querySelector('#add-canvas-chat')
+  canvasTools.dataset.viewer = String(viewer)
+  insert.hidden = viewer
+  setupDisclosure(insert)
+  // Keep insert controls from acting on a replaced or disconnected board.
+  insert.addEventListener('click', (event) => {
+    if (editor.readonly && event.target.closest('button')) event.stopPropagation()
+  }, { capture: true })
+  if (chatUI.addToCanvas) {
+    addChat.hidden = false
+    addChat.addEventListener('click', async () => {
+      if (editor.readonly || addChat.disabled) return
+      addChat.disabled = true
+      try {
+        await chatUI.addToCanvas()
+      } finally {
+        addChat.disabled = false
+      }
+    })
+  }
   document.querySelector('#zoom-to-content').addEventListener('click', cards.fit)
+  canvasTools.hidden = false
   document.querySelector('.actions').hidden = false
 
   window.addEventListener('beforeunload', (event) => {

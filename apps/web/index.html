@@ -14,21 +14,16 @@
       </div>
       <div class="actions" hidden>
         <button id="manage-boards" type="button" aria-label="ボード一覧" hidden>ボード一覧</button>
-        <button id="add-chart" type="button">Mermaid</button>
-        <button id="add-frame" type="button">フレーム</button>
-        <button id="add-attachment" type="button" hidden>資料を添付</button>
         <button id="edit-memory" type="button">共有メモリ</button>
         <button id="share-board" type="button" hidden>共有</button>
         <button id="join-ai" type="button" hidden>自分の AI で参加</button>
         <button id="leave-guest" type="button" hidden>退出</button>
-        <button id="guest-laser" type="button" aria-pressed="false" hidden>レーザー</button>
         <button id="manage-web-release" type="button" hidden>Web 更新</button>
         <button id="manage-native-release" type="button" hidden>アプリ更新</button>
         <button id="manage-providers" type="button" hidden>AI 設定</button>
         <button id="owner-devices" type="button" hidden>端末管理</button>
         <button id="owner-diagnostics" type="button" hidden>運用状況</button>
         <button id="undo-ai-edit" type="button" hidden>AI 編集を元に戻す</button>
-        <button id="zoom-to-content" type="button">全体を表示</button>
         <a id="download-board" href="/api/board/archive" download>保存版をダウンロード</a>
       </div>
       <span id="guest-status" hidden></span>
@@ -43,6 +38,19 @@
         <div id="surface">
           <div id="board" aria-label="描画キャンバス"></div>
           <div id="cards"></div>
+          <div id="canvas-tools" role="group" aria-label="キャンバスの追加と表示" hidden>
+            <details id="canvas-insert">
+              <summary>＋ 追加</summary>
+              <div class="canvas-insert-items">
+                <button id="add-frame" type="button">フレーム</button>
+                <button id="add-chart" type="button">Mermaid 図</button>
+                <button id="add-attachment" type="button" hidden>資料を添付</button>
+              </div>
+            </details>
+            <button id="add-canvas-chat" type="button" aria-label="AI チャットを追加" hidden><span aria-hidden="true">✦</span> AI チャット</button>
+            <button id="guest-laser" type="button" aria-pressed="false" hidden>レーザー</button>
+            <button id="zoom-to-content" type="button">全体を表示</button>
+          </div>
         </div>
       </main>
       <aside id="chat-panel" aria-labelledby="chat-panel-title" hidden>

@@ -470,7 +470,7 @@ export function setupChats(chats, views, cards, context, changed, flush, provide
   if (first) open(first.id, false)
   else startDraft(false, false)
 
-  return () => {
+  function sync() {
     for (const id of mounted.keys()) {
       if (Object.hasOwn(views, id)) continue
       cards.remove(id)
@@ -488,4 +488,14 @@ export function setupChats(chats, views, cards, context, changed, flush, provide
       sidebarView?.()
     }
   }
+  return {
+    sync,
+    addToCanvas() {
+      startDraft(true)
+      const chat = draft
+      saveChat(chat)
+      addView(chat.id, cards.centered(305, 195))
+    },
+  }
+
 }

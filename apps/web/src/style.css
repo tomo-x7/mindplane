@@ -116,6 +116,58 @@ main {
   z-index: 5;
 }
 
+#canvas-tools {
+  position: absolute;
+  z-index: 39;
+  inset: auto auto 3.6rem 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: .15rem;
+  padding: .2rem .3rem;
+  border: 1px solid #e1dfd5;
+  border-radius: .65rem;
+  background: #fdfcf9;
+  box-shadow: 0 2px 8px #293d3414;
+  white-space: nowrap;
+}
+
+#canvas-tools button, #canvas-insert summary {
+  display: block;
+  border: 1px solid transparent;
+  border-radius: .42rem;
+  padding: .35rem .45rem;
+  background: transparent;
+  color: #293d34;
+  font: inherit;
+  font-size: .75rem;
+  cursor: pointer;
+}
+
+#canvas-insert summary { list-style: none; }
+#canvas-insert summary::-webkit-details-marker { display: none; }
+#canvas-insert[open] summary, #canvas-tools button:hover, #canvas-insert summary:hover { background: #e9eee6; }
+#canvas-tools button:disabled { opacity: .55; cursor: default; }
+#canvas-insert { position: relative; }
+.canvas-insert-items {
+  position: absolute;
+  inset: auto auto calc(100% + .45rem) 0;
+  display: grid;
+  min-width: 9rem;
+  padding: .25rem;
+  border: 1px solid #e1dfd5;
+  border-radius: .55rem;
+  background: #fdfcf9;
+  box-shadow: 0 3px 12px #293d3421;
+}
+.canvas-insert-items button { text-align: start; }
+#canvas-tools[data-viewer="true"] { inset-block-end: .8rem; }
+
+@media (max-width: 410px) {
+  #canvas-tools { gap: 0; padding-inline: .1rem; }
+  #canvas-tools button, #canvas-insert summary { padding-inline: .3rem; font-size: .7rem; }
+}
+
 .shared-pointers {
   position: absolute;
   inset: 0;
@@ -153,7 +205,7 @@ main {
 .shared-pointer[data-role="viewer"] { background: #795384; }
 .shared-pointer[data-role="host-ai"],
 .shared-pointer[data-role="guest-ai"] { background: #873b6f; }
-#guest-laser[aria-pressed="true"] { background: #795384; color: white; }
+#canvas-tools #guest-laser[aria-pressed="true"] { background: #795384; color: white; }
 
 .actions {
   display: flex;

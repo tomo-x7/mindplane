@@ -312,7 +312,14 @@ export function setupGuestChats(board, cards, context, session, provider, flush,
   }
   initialChat()
   update()
-  return update
+  return {
+    sync: update,
+    addToCanvas: session.prefix ? async () => {
+      startDraft(true)
+      const chat = draft
+      await runAction(() => placeChat(chat))
+    } : undefined,
+  }
 }
 
 export function showGuestMode(session) {
