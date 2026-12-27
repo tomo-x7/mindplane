@@ -1,14 +1,10 @@
 import { MiB, maxAttachmentMiB } from './limits.js'
-import { attachmentBytes, attachmentPreview } from './attachment-preview.js'
+import { attachmentBytes, attachmentPreview, labelAttachmentAction } from './attachment-preview.js'
 
 const maxAttachmentBytes = maxAttachmentMiB * MiB
 const width = 285
-const height = 85
-const formats = {
-  pdf: { label: 'PDF', mime: 'application/pdf' },
-  txt: { label: 'テキスト', mime: 'text/plain' },
-  md: { label: 'Markdown', mime: 'text/markdown' },
-}
+const height = 46
+const mimeTypes = { pdf: 'application/pdf', txt: 'text/plain', md: 'text/markdown' }
 
 async function pdfText(data) {
   const { extractPdfText } = await import('./pdf-document.js')
@@ -49,7 +45,7 @@ async function attachmentFromFile(file) {
 function openAttachment(object, download) {
   const { format, data } = object.attachment
   // Markdown and text are opened as plain text, with no executable content.
-  const type = download ? formats[format].mime : format === 'pdf' ? 'application/pdf' : 'text/plain;charset=utf-8'
+  const type = download ? mimeTypes[format] : format === 'pdf' ? 'application/pdf' : 'text/plain;charset=utf-8'
   const url = URL.createObjectURL(new Blob([attachmentBytes(data)], { type }))
   const link = document.createElement('a')
   link.href = url
@@ -101,34 +97,29 @@ export function setupAttachments({ objects, cards, changed, editable, readOnly, 
     card.className = 'canvas-card attachment-card'
     const header = document.createElement('header')
     const title = document.createElement('strong')
-    const handle = document.createElement('button')
-    handle.type = 'button'
-    handle.className = 'drag-handle'
-    handle.textContent = '移動'
-    handle.setAttribute('aria-label', '添付資料を移動')
-    if (!readOnly) header.append(handle)
-    header.append(title)
+    const heading = document.createElement('div')
+    heading.className = 'attachment-heading'
+    if (!readOnly) {
+      heading.classList.add('drag-handle')
+      heading.tabIndex = 0
+      heading.setAttribute('role', 'group')
+      heading.setAttribute('aria-description', 'ドラッグまたは矢印キーで移動')
+    }
+    title.className = 'card-title'
+    heading.append(title)
     const actions = document.createElement('div')
     actions.className = 'attachment-actions'
     const preview = attachmentPreview(object.id, cards.scheduleLayout)
-    const format = document.createElement('span')
     const download = document.createElement('button')
-    download.type = 'button'
-    download.textContent = '保存'
-    download.title = 'ダウンロード'
+    labelAttachmentAction(download, 'download', 'ダウンロード')
     download.addEventListener('click', () => openAttachment(object, true))
     const openTab = document.createElement('button')
-    openTab.type = 'button'
-    openTab.textContent = '別タブ'
-    openTab.title = '別タブで開く'
+    labelAttachmentAction(openTab, 'openTab', '別タブで開く')
     openTab.addEventListener('click', () => openAttachment(object, false))
-    actions.append(format, preview.toggle, openTab, download)
+    actions.append(preview.toggle, openTab, download)
     if (!readOnly) {
       const remove = document.createElement('button')
-      remove.type = 'button'
-      remove.textContent = '削除'
-      remove.title = '資料を削除'
-      remove.setAttribute('aria-label', '資料を削除')
+      labelAttachmentAction(remove, 'remove', '資料を削除')
       remove.addEventListener('click', () => {
         if (!editable()) return
         delete objects[object.id]
@@ -137,9 +128,10 @@ export function setupAttachments({ objects, cards, changed, editable, readOnly, 
       })
       actions.append(remove)
     }
-    card.append(header, actions, preview.element)
-    cards.mount(object.id, card, object, readOnly ? null : handle, changed, { onLayout: preview.onLayout })
-    mounted.set(object.id, { object, card, title, format, download, openTab, preview })
+    header.append(heading, actions)
+    card.append(header, preview.element)
+    cards.mount(object.id, card, object, readOnly ? null : heading, changed, { onLayout: preview.onLayout })
+    mounted.set(object.id, { object, card, heading, title, download, openTab, preview })
   }
 
   function sync() {
@@ -155,7 +147,7 @@ export function setupAttachments({ objects, cards, changed, editable, readOnly, 
       const view = mounted.get(object.id)
       view.title.textContent = object.title
       view.title.title = object.title
-      view.format.textContent = formats[object.attachment.format].label
+      if (!readOnly) view.heading.setAttribute('aria-label', `${object.title} を移動`)
       view.download.setAttribute('aria-label', `${object.title} をダウンロード`)
       view.openTab.setAttribute('aria-label', `${object.title} を別タブで開く`)
       view.preview.setFile(object.attachment, object.title)

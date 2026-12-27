@@ -1,4 +1,20 @@
 const automaticPreviewWidth = 225
+const icons = {
+  preview: 'M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6Zm13 0a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z',
+  close: 'm6 6 12 12M18 6 6 18',
+  openTab: 'M13 4h7v7m0-7-9 9m-1-7H5a1 1 0 0 0-1 1v12a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-5',
+  download: 'M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4',
+  remove: 'M4 6h16m-14 0 1 14h10l1-14M9 6V3h6v3m-5 4v6m4-6v6',
+}
+
+export function labelAttachmentAction(button, icon, label) {
+  button.type = 'button'
+  button.title = label
+  button.setAttribute('aria-label', label)
+  // The SVG paths are fixed UI assets. File names are set only as text or attributes.
+  button.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${icons[icon]}"/></svg>`
+}
+
 export function attachmentBytes(data) {
   if (Uint8Array.fromBase64) return Uint8Array.fromBase64(data)
   const binary = atob(data)
@@ -9,7 +25,6 @@ export function attachmentBytes(data) {
 
 export function attachmentPreview(id, layout) {
   const toggle = document.createElement('button')
-  toggle.type = 'button'
   toggle.setAttribute('aria-controls', `preview-${id}`)
   const element = document.createElement('section')
   element.id = `preview-${id}`
@@ -87,9 +102,8 @@ export function attachmentPreview(id, layout) {
       element.hidden = !expanded
       layout()
     }
-    const label = expanded ? '折りたたむ' : 'プレビュー'
-    if (toggle.textContent !== label) {
-      toggle.textContent = label
+    if (toggle.getAttribute('aria-expanded') !== String(expanded)) {
+      labelAttachmentAction(toggle, expanded ? 'close' : 'preview', expanded ? '折りたたむ' : 'プレビュー')
       toggle.setAttribute('aria-expanded', String(expanded))
     }
     if (shouldRender && !loading && !rendered) load()
