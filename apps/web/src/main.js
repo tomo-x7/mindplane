@@ -1,7 +1,8 @@
-import { createQuickdraw, Store } from '@quickdrawjs/core'
+import { buildWatermark, Editor, Store } from '@quickdrawjs/core'
 import '@quickdrawjs/core/quickdraw.css'
 import './style.css'
 import { canvasCards } from './board/canvas-cards.js'
+import { setupCanvasToolbar } from './board/toolbar.js'
 import { setupAttachments } from './board/attachments.js'
 import { setupContextLasso } from './board/context-lasso.js'
 import { maxSnapshotBytes } from './board/limits.js'
@@ -69,14 +70,14 @@ async function openBoard(guest) {
 
   const store = new Store()
   store.loadSnapshot(initial.drawing)
-  const canvasTools = document.querySelector('#canvas-tools')
-  const { editor } = createQuickdraw({
+  const editor = new Editor({
     container: document.querySelector('#board'),
     store,
     grid: 'dots',
     readonly: viewer,
-    dockAccessory: viewer ? undefined : canvasTools,
   })
+  editor.container.dataset.qdTheme = editor.theme.id
+  buildWatermark(editor)
   if (viewer) editor.setTool('hand')
   showStatus(viewer ? '閲覧中' : '保存済み', 'saved')
 
@@ -88,6 +89,11 @@ async function openBoard(guest) {
   let toolChange
   let remoteKind
   let chatUI
+  let toolbar
+  function setBoardReadonly(readonly) {
+    editor.setReadonly(readonly)
+    toolbar?.refresh()
+  }
   const undo = document.querySelector('#undo-ai-edit')
   let changes = 0
   let savedChanges = 0
@@ -101,7 +107,7 @@ async function openBoard(guest) {
     stopPlayback()
     presence.stop()
     clearTimeout(timer)
-    editor.setReadonly(true)
+    setBoardReadonly(true)
     showStatus('ボードを再読み込みしてください', 'error', () => location.reload())
   }
 
@@ -323,10 +329,10 @@ async function openBoard(guest) {
         context.stopLasso()
         stopPlayback()
         presence.stop()
-        editor.setReadonly(true)
+        setBoardReadonly(true)
         showStatus('ゲスト参加が終了しました', 'error', () => location.assign('/'))
       }, (connected) => {
-        editor.setReadonly(!connected)
+        setBoardReadonly(!connected)
         const label = document.querySelector('#guest-status')
         label.textContent = connected ? '自分の AI で参加中 · 会話はホストに保存' : 'ホストへの再接続を待っています'
       })
@@ -337,7 +343,7 @@ async function openBoard(guest) {
           context.stopLasso()
           stopPlayback()
           presence.stop()
-          editor.setReadonly(true)
+          setBoardReadonly(true)
           showStatus('ゲスト接続が切れました', 'error', () => location.reload())
         } else {
           watchHTTPS()
@@ -422,29 +428,9 @@ async function openBoard(guest) {
     })
   }
   cards.fit()
-  const insert = document.querySelector('#canvas-insert')
-  const addChat = document.querySelector('#add-canvas-chat')
-  canvasTools.dataset.viewer = String(viewer)
-  insert.hidden = viewer
-  setupDisclosure(insert)
-  // Keep insert controls from acting on a replaced or disconnected board.
-  insert.addEventListener('click', (event) => {
-    if (editor.readonly && event.target.closest('button')) event.stopPropagation()
-  }, { capture: true })
-  if (chatUI.addToCanvas) {
-    addChat.hidden = false
-    addChat.addEventListener('click', async () => {
-      if (editor.readonly || addChat.disabled) return
-      addChat.disabled = true
-      try {
-        await chatUI.addToCanvas()
-      } finally {
-        addChat.disabled = false
-      }
-    })
-  }
-  document.querySelector('#zoom-to-content').addEventListener('click', cards.fit)
-  canvasTools.hidden = false
+  toolbar = setupCanvasToolbar(editor, {
+    viewer, fit: cards.fit, addChat: chatUI.addToCanvas,
+  })
   const settings = document.querySelector('#settings-menu')
   settings.hidden = Boolean(guest && !guest.shareDiscussion)
   if (guest) settings.querySelector('summary').textContent = 'ボード'

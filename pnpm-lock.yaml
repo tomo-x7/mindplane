@@ -4,11 +4,6 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
-patchedDependencies:
-  '@quickdrawjs/core@0.3.0':
-    hash: 1dc88146f17ca9a7f7e7e12a75c326695057609001eede5cc1eba9b2038811a4
-    path: patches/@quickdrawjs__core@0.3.0.patch
-
 importers:
 
   .: {}
@@ -17,7 +12,7 @@ importers:
     dependencies:
       '@quickdrawjs/core':
         specifier: 0.3.0
-        version: 0.3.0(patch_hash=1dc88146f17ca9a7f7e7e12a75c326695057609001eede5cc1eba9b2038811a4)
+        version: 0.3.0
       mermaid:
         specifier: 13.0.0
         version: 13.0.0
@@ -39,7 +34,7 @@ importers:
         version: 0.18.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@quickdrawjs/core':
         specifier: 0.3.0
-        version: 0.3.0(patch_hash=1dc88146f17ca9a7f7e7e12a75c326695057609001eede5cc1eba9b2038811a4)
+        version: 0.3.0
       mermaid:
         specifier: 13.0.0
         version: 13.0.0
@@ -2220,7 +2215,7 @@ snapshots:
 
   '@oxc-project/types@0.164.0': {}
 
-  '@quickdrawjs/core@0.3.0(patch_hash=1dc88146f17ca9a7f7e7e12a75c326695057609001eede5cc1eba9b2038811a4)': {}
+  '@quickdrawjs/core@0.3.0': {}
 
   '@radix-ui/primitive@1.0.0':
     dependencies:

@@ -1,0 +1,143 @@
+#canvas-tools {
+  --toolbar-bg: #fffefa;
+  --toolbar-border: #e2e3d9;
+  --toolbar-ink: #34433b;
+  --toolbar-hover: #ebf1e8;
+  --toolbar-on: #274a3b;
+  --toolbar-on-ink: #fff;
+  --toolbar-size: 34px;
+  position: absolute;
+  z-index: 39;
+  inset: auto auto 11px 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  width: max-content;
+  padding: 5px 7px;
+  border: 1px solid var(--toolbar-border);
+  border-radius: 999px;
+  background: var(--toolbar-bg);
+  color: var(--toolbar-ink);
+  box-shadow: 0 3px 14px #253f3521;
+  white-space: nowrap;
+  user-select: none;
+}
+#canvas-tools[data-theme="dark"] {
+  --toolbar-bg: #262a28;
+  --toolbar-border: #454e47;
+  --toolbar-ink: #e0eae2;
+  --toolbar-hover: #38443c;
+  --toolbar-on: #bad9c2;
+  --toolbar-on-ink: #193023;
+}
+#canvas-tools[data-dense="true"] { --toolbar-size: 28px; padding-inline: 4px; }
+.canvas-tool-group { display: flex; align-items: center; gap: 2px; }
+.canvas-tool-group:empty { display: none; }
+.canvas-tool-group + .canvas-tool-group, #canvas-board-tools:not(:first-child) {
+  padding-inline-start: 3px;
+}
+#canvas-tools button, #canvas-tools summary {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: .23rem;
+  min-width: var(--toolbar-size);
+  height: 34px;
+  padding: 0 .4rem;
+  border: 0;
+  border-radius: .55rem;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: .76rem;
+  cursor: pointer;
+  white-space: nowrap;
+}
+#canvas-tools[data-dense="true"] button, #canvas-tools[data-dense="true"] summary { padding-inline: .25rem; }
+#canvas-tools summary { list-style: none; }
+#canvas-tools summary::-webkit-details-marker { display: none; }
+#canvas-tools button:not(:disabled):hover, #canvas-tools summary:hover, #canvas-tools details[open] > summary {
+  background: var(--toolbar-hover);
+}
+#canvas-tools button[aria-pressed="true"], #canvas-tools details[data-active="true"] > summary {
+  background: var(--toolbar-on);
+  color: var(--toolbar-on-ink);
+}
+#canvas-tools button:disabled { opacity: .43; cursor: default; }
+.canvas-tool-icon, .canvas-tool-icon svg { display: block; width: 17px; height: 17px; flex: none; }
+#canvas-tools:not([data-layout="wide"]) .canvas-tool-label { display: none; }
+#canvas-drawing-tools .canvas-overflow-label { display: none; }
+
+.canvas-tool-panel {
+  position: absolute;
+  inset: auto 0 calc(100% + .48rem) auto;
+  display: grid;
+  gap: .3rem;
+  min-width: min(10rem, 100%);
+  max-width: 100%;
+  max-height: min(66dvh, 26rem);
+  padding: .38rem;
+  overflow: auto;
+  border: 1px solid var(--toolbar-border);
+  border-radius: .75rem;
+  background: var(--toolbar-bg);
+  box-shadow: 0 5px 15px #253f3525;
+  overscroll-behavior: contain;
+}
+#canvas-tools .canvas-tool-panel button { justify-content: flex-start; height: auto; min-height: 32px; }
+#canvas-tools .canvas-tool-options { display: grid; gap: 1px; }
+.canvas-tool-panel label, .canvas-menu-history {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: .6rem;
+  padding: .2rem .25rem;
+  font-size: .75rem;
+}
+.canvas-tool-panel select {
+  max-width: 8rem;
+  padding: .24rem;
+  border: 1px solid var(--toolbar-border);
+  border-radius: .38rem;
+  background: var(--toolbar-bg);
+  color: inherit;
+  font: inherit;
+}
+
+.canvas-swatches { display: grid; grid-template-columns: repeat(6, 1fr); padding: .25rem; gap: 3px; }
+#canvas-tools .canvas-swatches button {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  min-width: 0;
+  min-height: 24px;
+  height: 26px;
+  padding: 0;
+  background: transparent;
+}
+.canvas-swatches button::before, #canvas-current-color {
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: var(--swatch, #2f6fe8);
+  box-shadow: 0 0 0 1px #7e887e66;
+}
+.canvas-swatches button::before { content: ''; }
+.canvas-swatches button[aria-pressed="true"]::before { outline: 1px solid var(--toolbar-ink); outline-offset: 2px; }
+
+#canvas-tool-notice {
+  position: absolute;
+  inset: auto 0 calc(100% + .45rem) auto;
+  padding: .4rem .55rem;
+  border: 1px solid var(--toolbar-border);
+  border-radius: .45rem;
+  background: var(--toolbar-bg);
+  font-size: .75rem;
+}
+#canvas-shortcuts dl { display: grid; grid-template-columns: auto 1fr; gap: .45rem .9rem; font-size: .8rem; }
+#canvas-shortcuts dd { margin: 0; }
+
+@container (max-width: 950px) {
+  #board .qd-watermark { bottom: 58px; }
+}

@@ -51,18 +51,38 @@
             <span id="ai-board-status" role="status" hidden></span>
             <button id="undo-ai-edit" type="button" hidden>AI 編集を元に戻す</button>
           </div>
-          <div id="canvas-tools" role="group" aria-label="キャンバスの追加と表示" hidden>
-            <details id="canvas-insert">
-              <summary aria-label="キャンバスに追加" title="キャンバスに追加"><span class="canvas-tool-icon" aria-hidden="true">＋</span><span class="canvas-tool-label">追加</span></summary>
-              <div class="canvas-insert-items">
-                <button id="add-frame" type="button">フレーム</button>
-                <button id="add-chart" type="button">Mermaid 図</button>
-                <button id="add-attachment" type="button" hidden>資料を添付</button>
-              </div>
+          <div id="canvas-tools" role="group" aria-label="描画ツールバー" hidden>
+            <div id="canvas-history-tools" class="canvas-tool-group" hidden></div>
+            <div id="canvas-drawing-tools" class="canvas-tool-group"></div>
+            <details id="canvas-overflow" name="canvas-tool-menu" hidden>
+              <summary aria-label="ほかの描画ツール" title="ほかの描画ツール"></summary>
+              <div class="canvas-tool-panel canvas-tool-options" aria-label="描画ツール"></div>
             </details>
-            <button id="add-canvas-chat" type="button" aria-label="AI チャットを追加" title="AI チャットを追加" hidden><span class="canvas-tool-icon" aria-hidden="true">✦</span><span class="canvas-tool-label">AI チャット</span></button>
-            <button id="guest-laser" type="button" aria-pressed="false" hidden>レーザー</button>
-            <button id="zoom-to-content" type="button" aria-label="全体を表示" title="全体を表示"><span class="canvas-tool-icon" aria-hidden="true">⛶</span></button>
+            <details id="canvas-style" name="canvas-tool-menu" hidden>
+              <summary aria-label="色とスタイル" title="色とスタイル"><span id="canvas-current-color" aria-hidden="true"></span></summary>
+              <div class="canvas-tool-panel" aria-label="色とスタイル"></div>
+            </details>
+            <div id="canvas-board-tools" class="canvas-tool-group">
+              <details id="canvas-insert" name="canvas-tool-menu" hidden>
+                <summary aria-label="キャンバスに追加" title="キャンバスに追加"><span aria-hidden="true">＋</span><span class="canvas-tool-label">追加</span></summary>
+                <div class="canvas-tool-panel canvas-tool-options">
+                  <button id="add-frame" type="button">フレーム</button>
+                  <button id="add-chart" type="button">Mermaid 図</button>
+                  <button id="add-attachment" type="button" hidden>資料を添付</button>
+                </div>
+              </details>
+              <button id="add-canvas-chat" type="button" aria-label="AI チャットを追加" title="AI チャットを追加" hidden><span aria-hidden="true">✦</span><span class="canvas-tool-label">AI チャット</span></button>
+              <button id="guest-laser" type="button" aria-pressed="false" hidden>レーザー</button>
+              <button id="zoom-to-content" type="button" aria-label="全体を表示" title="全体を表示"></button>
+              <details id="canvas-menu" name="canvas-tool-menu" hidden>
+                <summary aria-label="描画メニュー" title="描画メニュー"></summary>
+                <div class="canvas-tool-panel">
+                  <div id="canvas-menu-actions" class="canvas-tool-options"></div>
+                  <div id="canvas-view-settings"></div>
+                </div>
+              </details>
+            </div>
+            <span id="canvas-tool-notice" role="status" hidden></span>
           </div>
         </div>
       </main>
@@ -86,6 +106,20 @@
         </button>
       </nav>
     </div>
+    <dialog id="canvas-shortcuts" aria-labelledby="canvas-shortcuts-title">
+      <header class="dialog-header">
+        <h2 id="canvas-shortcuts-title">描画のキーボード操作</h2>
+        <button type="button" data-close>閉じる</button>
+      </header>
+      <dl>
+        <dt>選択 / 手のひら / ペン</dt><dd><kbd>V</kbd> / <kbd>H</kbd> / <kbd>D</kbd></dd>
+        <dt>マーカー / 消しゴム / レーザー</dt><dd><kbd>I</kbd> / <kbd>E</kbd> / <kbd>K</kbd></dd>
+        <dt>直線 / 矢印 / 図形</dt><dd><kbd>L</kbd> / <kbd>A</kbd> / <kbd>G</kbd></dd>
+        <dt>長方形 / 楕円 / テキスト / 付箋</dt><dd><kbd>R</kbd> / <kbd>O</kbd> / <kbd>T</kbd> / <kbd>N</kbd></dd>
+        <dt>元に戻す / やり直す</dt><dd><kbd>Ctrl / ⌘ + Z</kbd> / <kbd>Ctrl / ⌘ + Shift + Z</kbd></dd>
+        <dt>選択を削除 / キャンセル</dt><dd><kbd>Delete</kbd> / <kbd>Esc</kbd></dd>
+      </dl>
+    </dialog>
     <dialog id="boards-dialog" aria-labelledby="boards-title">
       <header class="dialog-header">
         <h2 id="boards-title">ボード一覧</h2>

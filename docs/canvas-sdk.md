@@ -2,6 +2,8 @@
 
 Mindplane の Web UI は Quickdraw Core 0.3.0 を採用しています。両 SDK の PoC で描画、チャットと Mermaid のカードの座標追従、保存と復元を確認しました。今回のパン・ズーム計測では Quickdraw のフレーム間隔が短く、Excalidraw は矢印の接続やフレーム、図形ライブラリ、書き出しなど、標準の編集機能が豊富です。
 
+Mindplane の描画ツールバーは Web UI が描画します。ツール選択、スタイル、履歴、画像操作は Quickdraw の公開 API を呼び出し、フレーム・資料・チャットの追加も同じバーで扱います。依存関係には npm 公開版の Quickdraw Core を使います。
+
 | 比較項目 | Quickdraw Core 0.3.0 | Excalidraw 0.18.1 |
 | --- | --- | --- |
 | 基本描画 | フリーハンド、図形、矢印、付箋、画像、消しゴム、Undo/Redo | フリーハンド、図形、矢印、テキスト、画像、消しゴム、Undo/Redo |
