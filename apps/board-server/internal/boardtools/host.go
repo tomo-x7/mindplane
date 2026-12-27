@@ -31,6 +31,7 @@ type stroke struct {
 
 type lease struct {
 	live           bool
+	pointerID      string
 	lastInk        time.Time
 	observePointer func([]agent.BoardPoint)
 }
@@ -47,17 +48,19 @@ type GuestBoard interface {
 	SearchTool(context.Context, string, int) (board.ToolIndex, error)
 	InspectTool(context.Context, string) (board.ToolObject, error)
 	ReadAttachmentTool(context.Context, string, int, int) (board.AttachmentText, error)
+	PointTool(context.Context, []agent.BoardPoint) error
 	EditTool(context.Context, board.ToolEdit) (board.ToolChange, error)
 }
 
 // Host exposes board tools on a separate loopback listener. Each provider
 // turn receives a short-lived credential for this one board.
 type Host struct {
-	board    *board.Store
-	guest    GuestBoard
-	writable bool
-	server   *http.Server
-	address  string
+	board          *board.Store
+	guest          GuestBoard
+	writable       bool
+	server         *http.Server
+	address        string
+	publishPointer func(string, []agent.BoardPoint)
 
 	mu       sync.Mutex
 	leases   map[string]*lease
@@ -122,13 +125,18 @@ func (host *Host) Grant() (agent.MCPConnection, func(), error) {
 	return host.GrantObserved(nil)
 }
 
+// PublishPointers is configured during Board Server setup, before turns begin.
+func (host *Host) PublishPointers(publish func(string, []agent.BoardPoint)) {
+	host.publishPointer = publish
+}
+
 func (host *Host) GrantObserved(observe func([]agent.BoardPoint)) (agent.MCPConnection, func(), error) {
 	var secret [32]byte
 	if _, err := rand.Read(secret[:]); err != nil {
 		return agent.MCPConnection{}, nil, err
 	}
 	token := hex.EncodeToString(secret[:])
-	access := &lease{live: true, observePointer: observe}
+	access := &lease{live: true, pointerID: rand.Text(), observePointer: observe}
 	host.mu.Lock()
 	select {
 	case <-host.done:
@@ -229,13 +237,13 @@ func (host *Host) addTools(server *mcp.Server) {
 		out, err := host.board.ReadAttachment(args.ID, args.Offset, args.Limit)
 		return nil, out, err
 	})
+	mcp.AddTool(server, &mcp.Tool{
+		Name: "mindplane_point", Description: "Show a temporary laser stroke in board coordinates to board participants for up to three seconds.",
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, args pointer) (*mcp.CallToolResult, result, error) {
+		err := host.point(ctx, args.Points)
+		return nil, result{err == nil}, err
+	})
 	if host.guest == nil {
-		mcp.AddTool(server, &mcp.Tool{
-			Name: "mindplane_point", Description: "Show a temporary laser stroke in board coordinates for up to three seconds.",
-		}, func(ctx context.Context, _ *mcp.CallToolRequest, args pointer) (*mcp.CallToolResult, result, error) {
-			err := host.point(ctx, args.Points)
-			return nil, result{err == nil}, err
-		})
 		mcp.AddTool(server, &mcp.Tool{
 			Name: "mindplane_screenshot", Description: "Capture the viewport from an open owner browser, including visible cards. Requires an open board.",
 			Annotations: readOnly,
@@ -290,7 +298,7 @@ func (host *Host) point(ctx context.Context, points []point) error {
 		return errors.New("expected between 2 and 128 stroke points")
 	}
 	for _, p := range points {
-		if math.Abs(p.X) > 1e7 || math.Abs(p.Y) > 1e7 {
+		if !(math.Abs(p.X) <= 1e7 && math.Abs(p.Y) <= 1e7) {
 			return errors.New("invalid stroke coordinates")
 		}
 	}
@@ -307,17 +315,28 @@ func (host *Host) point(ctx context.Context, points []point) error {
 		return errors.New("wait before sending another laser stroke")
 	}
 	access.lastInk = stamp
-	host.strokes[access] = stroke{points}
-	host.publishLocked()
+	if host.guest == nil {
+		host.strokes[access] = stroke{points}
+		host.publishLocked()
+	}
 	host.mu.Unlock()
-	time.AfterFunc(pointerLifetime, func() {
-		host.mu.Lock()
-		defer host.mu.Unlock()
-		if access.lastInk.Equal(stamp) {
-			delete(host.strokes, access)
-			host.publishLocked()
+	if host.guest != nil {
+		if err := host.guest.PointTool(ctx, points); err != nil {
+			return err
 		}
-	})
+	} else {
+		time.AfterFunc(pointerLifetime, func() {
+			host.mu.Lock()
+			defer host.mu.Unlock()
+			if access.lastInk.Equal(stamp) {
+				delete(host.strokes, access)
+				host.publishLocked()
+			}
+		})
+		if host.publishPointer != nil {
+			host.publishPointer(access.pointerID, points)
+		}
+	}
 	if access.observePointer != nil {
 		access.observePointer(points)
 	}

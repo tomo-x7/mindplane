@@ -92,6 +92,9 @@ func openBoardRuntime(path, legacy, scope string, params boardOptions, provider 
 	app.chats.LoadNativeSessions(filepath.Join(filepath.Dir(path), "ai-sessions.json"))
 	app.chats.Register(app.owner)
 	app.share = guestshare.NewAt(store, params.secure, scope)
+	if app.tools != nil {
+		app.tools.PublishPointers(app.share.ShareHostPointer)
+	}
 	app.share.OnChatUpdate(app.chats.Notify)
 	app.share.RegisterOwner(app.owner)
 	app.routes.Handle("/api/guest/", app.share.GuestHandler())

@@ -151,6 +151,8 @@ main {
 
 .shared-pointer[data-role="owner"] { background: #2d6659; }
 .shared-pointer[data-role="viewer"] { background: #795384; }
+.shared-pointer[data-role="host-ai"],
+.shared-pointer[data-role="guest-ai"] { background: #873b6f; }
 #guest-laser[aria-pressed="true"] { background: #795384; color: white; }
 
 .actions {

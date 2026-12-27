@@ -62,6 +62,7 @@ type Share struct {
 	invites     map[string]*grant
 	sessions    map[[32]byte]*session
 	pointers    map[string]pointerState
+	aiPointers  map[string]pointerState
 	done        chan struct{}
 	relay       RelayIssuer
 	chatUpdates func(string)
@@ -101,6 +102,7 @@ func (share *Share) ReplaceBoard(replace func() error) error {
 		share.dropLocked(id)
 	}
 	clear(share.pointers)
+	clear(share.aiPointers)
 	return nil
 }
 
@@ -367,6 +369,7 @@ func (share *Share) dropLocked(id string) {
 	grant := share.invites[id]
 	delete(share.invites, id)
 	delete(share.pointers, id)
+	delete(share.aiPointers, "guest-ai:"+id)
 	if grant != nil && grant.cleanup != nil {
 		go grant.cleanup()
 	}

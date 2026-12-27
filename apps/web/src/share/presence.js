@@ -1,6 +1,6 @@
 import { boardPath } from '../board/path.js'
 
-const roles = { owner: 'ホスト', editor: '編集ゲスト', viewer: '閲覧ゲスト' }
+const roles = { owner: 'ホスト', editor: '編集ゲスト', viewer: '閲覧ゲスト', 'host-ai': 'ホスト AI', 'guest-ai': 'ゲスト AI' }
 
 function roundedPoint(point) {
   return { x: Math.round(point.x * 10) / 10, y: Math.round(point.y * 10) / 10 }

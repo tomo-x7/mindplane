@@ -3,17 +3,20 @@ package guestshare
 import (
 	"errors"
 	"net/http"
+	"time"
 
+	"github.com/tomo-x7/mindplane/apps/board-server/internal/agent"
 	"github.com/tomo-x7/mindplane/apps/board-server/internal/board"
 )
 
 type ToolRequest struct {
-	Action string          `json:"action"`
-	Query  string          `json:"query,omitempty"`
-	Limit  int             `json:"limit,omitempty"`
-	Offset int             `json:"offset,omitempty"`
-	ID     string          `json:"id,omitempty"`
-	Edit   *board.ToolEdit `json:"edit,omitempty"`
+	Action string             `json:"action"`
+	Query  string             `json:"query,omitempty"`
+	Limit  int                `json:"limit,omitempty"`
+	Offset int                `json:"offset,omitempty"`
+	ID     string             `json:"id,omitempty"`
+	Points []agent.BoardPoint `json:"points,omitempty"`
+	Edit   *board.ToolEdit    `json:"edit,omitempty"`
 }
 
 func (share *Share) tools(w http.ResponseWriter, r *http.Request) {
@@ -51,6 +54,18 @@ func (share *Share) tools(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		respond(w, http.StatusOK, result)
+	case "point":
+		if !validAIPointer(in.Points) {
+			http.Error(w, "invalid AI pointer", http.StatusBadRequest)
+			return
+		}
+		last := share.aiPointers["guest-ai:"+info.ID]
+		if time.Since(last.updated) < 200*time.Millisecond {
+			http.Error(w, "wait before sending another laser stroke", http.StatusTooManyRequests)
+			return
+		}
+		share.setAIPointerLocked(info.ID, "guest-ai", in.Points)
+		respond(w, http.StatusOK, map[string]bool{"visible": true})
 	case "edit":
 		if in.Edit == nil {
 			http.Error(w, "edit is required", http.StatusBadRequest)

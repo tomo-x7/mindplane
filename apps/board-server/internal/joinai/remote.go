@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/tomo-x7/mindplane/apps/board-server/internal/agent"
 	"github.com/tomo-x7/mindplane/apps/board-server/internal/board"
 	"github.com/tomo-x7/mindplane/apps/board-server/internal/guestshare"
 	"github.com/tomo-x7/mindplane/apps/board-server/internal/peerboard"
@@ -298,4 +299,11 @@ func (remote *remote) ReadAttachmentTool(ctx context.Context, id string, offset,
 func (remote *remote) EditTool(ctx context.Context, edit board.ToolEdit) (out board.ToolChange, err error) {
 	err = remote.tool(ctx, guestshare.ToolRequest{Action: "edit", Edit: &edit}, &out)
 	return out, err
+}
+
+func (remote *remote) PointTool(ctx context.Context, points []agent.BoardPoint) error {
+	var result struct {
+		Visible bool `json:"visible"`
+	}
+	return remote.tool(ctx, guestshare.ToolRequest{Action: "point", Points: points}, &result)
 }
