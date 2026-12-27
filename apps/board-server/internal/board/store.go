@@ -14,11 +14,22 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/tomo-x7/mindplane/apps/board-server/internal/disk"
 )
 
 var errBoardContents = errors.New("invalid board contents")
+
+const TransferTimeout = 2 * time.Minute
+
+// AllowTransfer extends the server deadlines for a bounded board transfer.
+func AllowTransfer(w http.ResponseWriter) {
+	controller := http.NewResponseController(w)
+	deadline := time.Now().Add(TransferTimeout)
+	_ = controller.SetReadDeadline(deadline)
+	_ = controller.SetWriteDeadline(deadline)
+}
 
 // Store owns the validated board and persists revision-checked updates.
 type Store struct {
@@ -91,7 +102,7 @@ func decodeBoardFile(contents []byte) (boardState, error) {
 	if bytes.HasPrefix(contents, []byte("PK\x03\x04")) {
 		return decodeArchive(contents)
 	}
-	if len(contents) > maxBoardSize {
+	if len(contents) > MaxSnapshotBytes {
 		return boardState{}, ErrBoardTooLarge
 	}
 	return decodeBoard(contents, true)
@@ -101,6 +112,7 @@ func (board *Store) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	switch r.Method {
 	case http.MethodGet:
+		AllowTransfer(w)
 		board.mu.Lock()
 		state := board.state
 		w.Header().Set(EpochHeader, board.epoch)
@@ -156,6 +168,7 @@ func (board *Store) DownloadBackup(w http.ResponseWriter, r *http.Request) {
 }
 
 func download(w http.ResponseWriter, state boardState, filename string) {
+	AllowTransfer(w)
 	archive, err := encodeArchive(state)
 	if err != nil {
 		log.Printf("export board: %v", err)
@@ -175,7 +188,8 @@ func (board *Store) save(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBoardSize))
+	AllowTransfer(w)
+	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, MaxSnapshotBytes))
 	var tooLarge *http.MaxBytesError
 	if errors.As(err, &tooLarge) {
 		http.Error(w, "board exceeds size limit", http.StatusRequestEntityTooLarge)
@@ -241,7 +255,7 @@ func (board *Store) commit(next boardState) error {
 	if err != nil {
 		return err
 	}
-	if len(encoded) > maxBoardSize {
+	if len(encoded) > MaxSnapshotBytes {
 		return ErrBoardTooLarge
 	}
 	if err := board.persist(next, encoded); err != nil {

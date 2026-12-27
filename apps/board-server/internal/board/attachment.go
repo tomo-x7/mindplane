@@ -8,7 +8,7 @@ import (
 	"unicode/utf8"
 )
 
-const maxAttachmentSize = 4 << 20
+const maxAttachmentSize = 16 << 20
 
 type documentAttachment struct {
 	Format string `json:"format"`

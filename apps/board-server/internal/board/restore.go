@@ -49,6 +49,7 @@ func (board *Store) restoreHandler(guard func(func() error) error, backup bool) 
 			return
 		}
 		var next boardState
+		AllowTransfer(w)
 		if !backup {
 			media, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
 			if err != nil || media != "application/octet-stream" {

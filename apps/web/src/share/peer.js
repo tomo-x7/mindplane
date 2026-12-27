@@ -1,7 +1,8 @@
 import { boardPath } from '../board/path.js'
+import { MiB, boardTransferTimeout, maxSnapshotBytes } from '../board/limits.js'
 
 const chunkSize = 12 * 1024
-const maxBytes = 17 * 1024 * 1024
+const maxBytes = maxSnapshotBytes + 1024
 
 function waitFor(check, target, event, timeout) {
   if (check()) return Promise.resolve()
@@ -155,7 +156,7 @@ function peerAPI(connection, channel) {
 
   async function send(bytes) {
     if (bytes.length > maxBytes) throw new Error('ボードが送信上限を超えています')
-    const deadline = Date.now() + 8000
+    const deadline = Date.now() + (bytes.length > MiB ? boardTransferTimeout : 8000)
     for (let offset = 0; offset < bytes.length; offset += chunkSize) {
       while (channel.bufferedAmount > 256 * 1024 && channel.readyState === 'open' && Date.now() < deadline) {
         await new Promise((resolve) => setTimeout(resolve, 10))
@@ -173,14 +174,17 @@ function peerAPI(connection, channel) {
     if (closed) return Promise.reject(new Error('WebRTC 接続が終了しました'))
     const messageID = ++id
     return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => pending.get(messageID)?.reject(new Error('WebRTC の応答を待てませんでした')), 16000)
+      const timeout = op === 'board' || op === 'save' ? boardTransferTimeout : 16000
+      const timer = setTimeout(() => pending.get(messageID)?.reject(new Error('WebRTC の応答を待てませんでした')), timeout)
       const finish = (callback) => (result) => {
         clearTimeout(timer)
         pending.delete(messageID)
         callback(result)
       }
       pending.set(messageID, { resolve: finish(resolve), reject: finish(reject) })
-      queue = queue.then(() => send(text.encode(JSON.stringify({ id: messageID, op, data })))).catch((error) => {
+      queue = queue.then(() => {
+        if (pending.has(messageID)) return send(text.encode(JSON.stringify({ id: messageID, op, data })))
+      }).catch((error) => {
         pending.get(messageID)?.reject(error)
         close()
       })

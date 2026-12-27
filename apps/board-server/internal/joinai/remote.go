@@ -74,7 +74,7 @@ func openRemote(ctx context.Context, invitation string) (*remote, error) {
 		if err != nil {
 			return nil, err
 		}
-		remote.client = &http.Client{Jar: jar, Timeout: 8 * time.Second,
+		remote.client = &http.Client{Jar: jar,
 			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 		in, _ := json.Marshal(map[string]string{"token": params.Get("join"), "mode": "own-ai"})
 		data, status, err := remote.fetch(ctx, http.MethodPost, "join", in)
@@ -102,6 +102,11 @@ func validAddress(address *url.URL) bool {
 }
 
 func (remote *remote) fetch(ctx context.Context, method, path string, data []byte) (json.RawMessage, int, error) {
+	if path != "board" {
+		bounded, cancel := context.WithTimeout(ctx, 8*time.Second)
+		defer cancel()
+		ctx = bounded
+	}
 	req, err := http.NewRequestWithContext(ctx, method, remote.address+remote.base+"/api/guest/"+path, bytes.NewReader(data))
 	if err != nil {
 		return nil, 0, err
@@ -117,9 +122,12 @@ func (remote *remote) fetch(ctx context.Context, method, path string, data []byt
 		return nil, 0, err
 	}
 	defer response.Body.Close()
-	const limit = 17 << 20
+	limit := int64(1 << 20)
+	if path == "board" {
+		limit = board.MaxSnapshotBytes + (1 << 10) // JSON response framing.
+	}
 	out, err := io.ReadAll(io.LimitReader(response.Body, limit+1))
-	if len(out) > limit {
+	if int64(len(out)) > limit {
 		return nil, 0, board.ErrBoardTooLarge
 	}
 	return out, response.StatusCode, err

@@ -1,4 +1,6 @@
-const maxAttachmentBytes = 4 * 1024 * 1024
+import { MiB, maxAttachmentMiB } from './limits.js'
+
+const maxAttachmentBytes = maxAttachmentMiB * MiB
 const width = 285
 const height = 85
 const formats = {
@@ -12,7 +14,7 @@ async function attachmentFromFile(file) {
   if (!format || /[/\\\p{Cc}]/u.test(file.name) || new TextEncoder().encode(file.name).length > 512) {
     throw new Error('PDF、UTF-8 のテキスト、Markdown のいずれかを選んでください')
   }
-  if (!file.size || file.size > maxAttachmentBytes) throw new Error('1 バイト以上、4 MiB 以内のファイルを選んでください')
+  if (!file.size || file.size > maxAttachmentBytes) throw new Error(`1 バイト以上、${maxAttachmentMiB} MiB 以内のファイルを選んでください`)
   const decoder = new TextDecoder('utf-8', { fatal: true })
   try {
     if (format === 'pdf') {
@@ -49,6 +51,7 @@ export function setupAttachments({ objects, cards, changed, editable, readOnly, 
   const open = document.querySelector('#add-attachment')
   const dialog = document.querySelector('#attachment-dialog')
   const form = document.querySelector('#attachment-form')
+  form.querySelector('label[for="attachment-file"]').textContent = `PDF、テキスト、Markdown（1 件 ${maxAttachmentMiB} MiB まで）`
   const submit = form.querySelector('[type="submit"]')
   const error = form.querySelector('[role="alert"]')
   const mounted = new Map()

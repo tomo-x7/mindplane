@@ -17,10 +17,11 @@ import (
 )
 
 const (
-	channelName  = "mindplane-board"
-	channelProto = "mindplane.board.v1"
-	chunkSize    = 12 << 10
-	maxMessage   = 17 << 20
+	channelName       = "mindplane-board"
+	channelProto      = "mindplane.board.v1"
+	chunkSize         = 12 << 10
+	maxMessage        = board.MaxSnapshotBytes + (1 << 10)
+	maxControlMessage = 1 << 20
 )
 
 type request struct {
@@ -275,7 +276,15 @@ func (peer *link) read(frame []byte, queue chan<- request) bool {
 	peer.recv.Lock()
 	defer peer.recv.Unlock()
 	var message request
-	complete, err := readFrame(&peer.body, frame, &message)
+	limit := maxControlMessage
+	select {
+	case <-peer.authorized:
+		if peer.guest.Info.Role == "editor" {
+			limit = maxMessage
+		}
+	default:
+	}
+	complete, err := readFrame(&peer.body, frame, limit, &message)
 	if err != nil {
 		return false
 	}
@@ -300,7 +309,11 @@ func (peer *link) write(dc *webrtc.DataChannel, message response) error {
 	}
 	peer.send.Lock()
 	defer peer.send.Unlock()
-	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	timeout := 8 * time.Second
+	if len(data) > maxControlMessage {
+		timeout = board.TransferTimeout
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	return sendFrames(ctx, dc, peer.done, data)
 }

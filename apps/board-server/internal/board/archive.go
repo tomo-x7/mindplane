@@ -9,7 +9,7 @@ import (
 	"io"
 )
 
-const maxArchiveSize = maxBoardSize + (1 << 20)
+const maxArchiveSize = MaxSnapshotBytes + (1 << 20)
 
 type boardManifest struct {
 	Format   string  `json:"format"`

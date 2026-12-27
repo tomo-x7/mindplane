@@ -262,6 +262,7 @@ func (share *Share) read(w http.ResponseWriter, r *http.Request) {
 	}
 	state := share.board.GuestBoard(active.grant.info.ShareDiscussion, active.grant.info.ID)
 	share.mu.Unlock()
+	board.AllowTransfer(w)
 	respond(w, http.StatusOK, state)
 }
 
@@ -291,7 +292,8 @@ func (share *Share) save(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "expected application/json", http.StatusUnsupportedMediaType)
 		return
 	}
-	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 16<<20))
+	board.AllowTransfer(w)
+	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, board.MaxSnapshotBytes))
 	if err != nil {
 		var limit *http.MaxBytesError
 		if errors.As(err, &limit) {

@@ -10,7 +10,8 @@ import (
 
 const (
 	boardVersion = 2
-	maxBoardSize = 16 << 20
+	// MaxSnapshotBytes bounds the serialized board across storage and transport.
+	MaxSnapshotBytes = 64 << 20
 	// Keep revisions exactly representable by JavaScript clients.
 	maxRevision = 1<<53 - 1
 )

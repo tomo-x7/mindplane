@@ -3,6 +3,7 @@ import '@quickdrawjs/core/quickdraw.css'
 import './style.css'
 import { canvasCards } from './board/canvas-cards.js'
 import { setupAttachments } from './board/attachments.js'
+import { maxSnapshotBytes } from './board/limits.js'
 import { setupCharts } from './board/charts.js'
 import { setupChats } from './chat/chats.js'
 import { loadProvider } from './chat/connection.js'
@@ -245,7 +246,7 @@ async function openBoard(guest) {
       snapshot.objects = { ...snapshot.objects, [id]: object }
       const encoded = JSON.stringify(snapshot).replace(/[<>&\u2028\u2029]/g, (character) =>
         `\\u${character.charCodeAt(0).toString(16).padStart(4, '0')}`)
-      return new TextEncoder().encode(encoded).byteLength + 16 <= 16 * 1024 * 1024
+      return new TextEncoder().encode(encoded).byteLength + 16 <= maxSnapshotBytes
     },
   })
   const extract = viewer ? undefined : {

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/tomo-x7/mindplane/apps/board-server/internal/agent"
+	"github.com/tomo-x7/mindplane/apps/board-server/internal/board"
 	"github.com/tomo-x7/mindplane/apps/board-server/internal/boardtools"
 	"github.com/tomo-x7/mindplane/apps/board-server/internal/chatrun"
 	"github.com/tomo-x7/mindplane/apps/board-server/internal/guestshare"
@@ -205,6 +206,11 @@ func (active *session) routes() *http.ServeMux {
 
 func (active *session) forward(op string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		timeout := 12 * time.Second
+		if op == "board" || op == "save" {
+			board.AllowTransfer(w)
+			timeout = board.TransferTimeout
+		}
 		var body []byte
 		if op == "save" || op == "presence" {
 			media, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
@@ -213,7 +219,7 @@ func (active *session) forward(op string) http.HandlerFunc {
 				return
 			}
 			var err error
-			limit := int64(16 << 20)
+			limit := int64(board.MaxSnapshotBytes)
 			if op == "presence" {
 				limit = 8192
 			}
@@ -228,7 +234,7 @@ func (active *session) forward(op string) http.HandlerFunc {
 				return
 			}
 		}
-		ctx, cancel := context.WithTimeout(r.Context(), 12*time.Second)
+		ctx, cancel := context.WithTimeout(r.Context(), timeout)
 		defer cancel()
 		out, status, err := active.remote.request(ctx, op, body)
 		if err != nil || status < 100 || status >= 600 {

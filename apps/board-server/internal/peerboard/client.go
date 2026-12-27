@@ -91,7 +91,7 @@ func Connect(ctx context.Context, endpoint, room, relayToken, token string, resu
 	var incoming bytes.Buffer
 	channel.OnMessage(func(message webrtc.DataChannelMessage) {
 		var reply response
-		complete, err := readFrame(&incoming, message.Data, &reply)
+		complete, err := readFrame(&incoming, message.Data, maxMessage, &reply)
 		if err != nil || message.IsString {
 			go client.Close()
 			return
@@ -228,8 +228,8 @@ func (client *Client) Request(ctx context.Context, operation string, data json.R
 	}
 }
 
-func readFrame(body *bytes.Buffer, frame []byte, out any) (bool, error) {
-	if len(frame) < 2 || len(frame) > chunkSize+1 || frame[0] > 1 || body.Len()+len(frame)-1 > maxMessage {
+func readFrame(body *bytes.Buffer, frame []byte, limit int, out any) (bool, error) {
+	if len(frame) < 2 || len(frame) > chunkSize+1 || frame[0] > 1 || body.Len()+len(frame)-1 > limit {
 		return false, errors.New("invalid peer frame")
 	}
 	body.Write(frame[1:])
@@ -237,7 +237,11 @@ func readFrame(body *bytes.Buffer, frame []byte, out any) (bool, error) {
 		return false, nil
 	}
 	err := json.Unmarshal(body.Bytes(), out)
-	body.Reset()
+	if body.Cap() > maxControlMessage {
+		*body = bytes.Buffer{}
+	} else {
+		body.Reset()
+	}
 	return true, err
 }
 
