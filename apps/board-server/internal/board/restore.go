@@ -122,6 +122,7 @@ func (board *Store) restore(next boardState, revision uint64, backup bool) error
 		return err
 	}
 	board.toolUndo = nil
+	board.history, board.historySize = nil, 0
 	board.epoch = rand.Text()
 	return nil
 }

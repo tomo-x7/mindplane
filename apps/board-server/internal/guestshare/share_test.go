@@ -77,7 +77,22 @@ func TestGuestRolesPreserveHostChatAndRejectStaleEdits(t *testing.T) {
 	if stale := send(guest, "PUT", "/api/guest/board", drawing, editor); stale.Code != 409 {
 		t.Fatalf("stale guest edit: %d", stale.Code)
 	}
-	if host := store.GuestBoard(true, ""); host.Memory != "Private memory" || len(host.Chats) != 1 || len(host.Objects) != 1 {
+	const patch = `{"revision":2,"changes":{"objects":{"frame:1":null}}}`
+	if denied := send(guest, "PATCH", "/api/guest/board", patch, viewer); denied.Code != 403 {
+		t.Fatalf("viewer patched board: %d", denied.Code)
+	}
+	const privatePatch = `{"revision":2,"changes":{"memory":"overwritten","chats":{"chat:1":null}}}`
+	if denied := send(guest, "PATCH", "/api/guest/board", privatePatch, editor); denied.Code != 400 {
+		t.Fatalf("guest patched private fields: %d", denied.Code)
+	}
+	if edit := send(guest, "PATCH", "/api/guest/board", patch, editor); edit.Code != 200 {
+		t.Fatalf("guest patch: %d %s", edit.Code, edit.Body)
+	}
+	if delta := send(guest, "GET", "/api/guest/board?since=2", "", editor); delta.Code != 200 ||
+		!strings.Contains(delta.Body.String(), `"frame:1":null`) || strings.Contains(delta.Body.String(), "Private") {
+		t.Fatalf("invalid guest delta: %d %s", delta.Code, delta.Body)
+	}
+	if host := store.GuestBoard(true, ""); host.Memory != "Private memory" || len(host.Chats) != 1 || len(host.Objects) != 0 {
 		t.Fatalf("guest overwrote host fields: %+v", host)
 	}
 	if revoke := send(owner, "DELETE", "/api/share/invitations/"+viewID, "", nil); revoke.Code != 204 {

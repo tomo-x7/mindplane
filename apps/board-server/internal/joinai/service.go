@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"sync"
 	"time"
 
@@ -199,6 +200,7 @@ func (active *session) routes() *http.ServeMux {
 	mux.HandleFunc("GET /api/revision", active.forward("revision"))
 	mux.HandleFunc("GET /api/board", active.forward("board"))
 	mux.HandleFunc("PUT /api/board", active.forward("save"))
+	mux.HandleFunc("PATCH /api/board", active.forward("patch"))
 	mux.HandleFunc("POST /api/presence", active.forward("presence"))
 	mux.HandleFunc("POST /api/contribution", active.contribute)
 	return mux
@@ -206,13 +208,22 @@ func (active *session) routes() *http.ServeMux {
 
 func (active *session) forward(op string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		operation := op
+		var body []byte
+		if op == "board" && r.URL.Query().Has("since") {
+			since, err := strconv.ParseUint(r.URL.Query().Get("since"), 10, 53)
+			if err != nil {
+				http.Error(w, "invalid board revision", http.StatusBadRequest)
+				return
+			}
+			operation, body = "delta", strconv.AppendUint(nil, since, 10)
+		}
 		timeout := 12 * time.Second
-		if op == "board" || op == "save" {
+		if op == "board" || op == "save" || op == "patch" {
 			board.AllowTransfer(w)
 			timeout = board.TransferTimeout
 		}
-		var body []byte
-		if op == "save" || op == "presence" {
+		if op == "save" || op == "patch" || op == "presence" {
 			media, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
 			if media != "application/json" {
 				http.Error(w, "expected application/json", http.StatusUnsupportedMediaType)
@@ -236,7 +247,7 @@ func (active *session) forward(op string) http.HandlerFunc {
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), timeout)
 		defer cancel()
-		out, status, err := active.remote.request(ctx, op, body)
+		out, status, err := active.remote.request(ctx, operation, body)
 		if err != nil || status < 100 || status >= 600 {
 			http.Error(w, "host is not reachable", http.StatusBadGateway)
 			return

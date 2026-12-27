@@ -121,6 +121,7 @@ func (share *Share) GuestHandler() http.Handler {
 	mux.HandleFunc("GET /api/guest/board", share.read)
 	mux.HandleFunc("GET /api/guest/revision", share.revision)
 	mux.HandleFunc("PUT /api/guest/board", share.save)
+	mux.HandleFunc("PATCH /api/guest/board", share.save)
 	mux.HandleFunc("POST /api/guest/chat", share.chat)
 	mux.HandleFunc("POST /api/guest/tools", share.tools)
 	mux.HandleFunc("POST /api/guest/presence", share.presence(false))
@@ -262,6 +263,13 @@ func (share *Share) read(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "guest session required", http.StatusUnauthorized)
 		return
 	}
+	if r.URL.Query().Has("since") {
+		actor := board.GuestActor{ID: active.grant.info.ID, Discussion: active.grant.info.ShareDiscussion}
+		result, _, err := share.board.Delta(r.URL.Query().Get("since"), &actor)
+		share.mu.Unlock()
+		board.WriteDelta(w, result, err)
+		return
+	}
 	state := share.board.GuestBoard(active.grant.info.ShareDiscussion, active.grant.info.ID)
 	share.mu.Unlock()
 	board.AllowTransfer(w)
@@ -312,7 +320,12 @@ func (share *Share) save(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "guest session ended", http.StatusUnauthorized)
 		return
 	}
-	revision, err := share.board.SaveGuest(data)
+	var revision uint64
+	if r.Method == http.MethodPatch {
+		revision, err = share.board.ApplyPatch(data, "", true)
+	} else {
+		revision, err = share.board.SaveGuest(data)
+	}
 	share.mu.Unlock()
 	switch {
 	case errors.Is(err, board.ErrRevisionConflict):
@@ -391,7 +404,11 @@ func (share *Share) dropLocked(id string) {
 }
 
 func (share *Share) ownerEvents(w http.ResponseWriter, r *http.Request) {
-	stream(w, r, share.done, share.board.WatchGuestEdits)
+	watch := share.board.WatchGuestEdits
+	if r.URL.Query().Get("canvas") == "1" {
+		watch = share.board.WatchCanvas
+	}
+	stream(w, r, share.done, watch)
 }
 
 func (share *Share) guestEvents(w http.ResponseWriter, r *http.Request) {

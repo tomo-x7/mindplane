@@ -8,13 +8,14 @@ import (
 var ErrGuestSnapshot = errors.New("invalid guest board snapshot")
 
 type GuestBoard struct {
-	Version  int                    `json:"version"`
-	Revision *uint64                `json:"revision"`
-	Drawing  drawingSnapshot        `json:"drawing"`
-	Objects  map[string]boardObject `json:"objects"`
-	Views    map[string]chatView    `json:"views"`
-	Chats    map[string]boardChat   `json:"chats"`
-	Memory   string                 `json:"memory,omitempty"`
+	SyncVersion int                    `json:"syncVersion"`
+	Version     int                    `json:"version"`
+	Revision    *uint64                `json:"revision"`
+	Drawing     drawingSnapshot        `json:"drawing"`
+	Objects     map[string]boardObject `json:"objects"`
+	Views       map[string]chatView    `json:"views"`
+	Chats       map[string]boardChat   `json:"chats"`
+	Memory      string                 `json:"memory,omitempty"`
 }
 
 func (board *Store) GuestBoard(shareDiscussion bool, owner string) GuestBoard {
@@ -22,7 +23,7 @@ func (board *Store) GuestBoard(shareDiscussion bool, owner string) GuestBoard {
 	defer board.mu.Unlock()
 	state := board.state
 	view := GuestBoard{
-		Version: state.Version, Revision: state.Revision, Drawing: state.Drawing, Objects: state.Objects,
+		SyncVersion: syncVersion, Version: state.Version, Revision: state.Revision, Drawing: state.Drawing, Objects: state.Objects,
 		Views: make(map[string]chatView), Chats: make(map[string]boardChat),
 	}
 	if shareDiscussion {
@@ -30,11 +31,7 @@ func (board *Store) GuestBoard(shareDiscussion bool, owner string) GuestBoard {
 	}
 	for id, chat := range state.Chats {
 		if shareDiscussion || (owner != "" && chat.GuestOwner == owner) {
-			chat.LastTurn = nil
-			if owner == "" || chat.GuestOwner != owner {
-				chat.References = nil
-			}
-			view.Chats[id] = chat
+			view.Chats[id] = guestChat(chat, owner)
 		}
 	}
 	for id, card := range state.Views {
@@ -43,6 +40,14 @@ func (board *Store) GuestBoard(shareDiscussion bool, owner string) GuestBoard {
 		}
 	}
 	return view
+}
+
+func guestChat(chat boardChat, owner string) boardChat {
+	chat.LastTurn = nil
+	if owner == "" || chat.GuestOwner != owner {
+		chat.References = nil
+	}
+	return chat
 }
 
 func (board *Store) SaveGuest(data []byte) (uint64, error) {

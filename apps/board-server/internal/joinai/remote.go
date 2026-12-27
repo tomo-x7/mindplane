@@ -12,6 +12,7 @@ import (
 	"net/http/cookiejar"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -103,7 +104,8 @@ func validAddress(address *url.URL) bool {
 }
 
 func (remote *remote) fetch(ctx context.Context, method, path string, data []byte) (json.RawMessage, int, error) {
-	if path != "board" {
+	boardTransfer := path == "board" || strings.HasPrefix(path, "board?since=")
+	if !boardTransfer {
 		bounded, cancel := context.WithTimeout(ctx, 8*time.Second)
 		defer cancel()
 		ctx = bounded
@@ -124,7 +126,7 @@ func (remote *remote) fetch(ctx context.Context, method, path string, data []byt
 	}
 	defer response.Body.Close()
 	limit := int64(1 << 20)
-	if path == "board" {
+	if boardTransfer {
 		limit = board.MaxSnapshotBytes + (1 << 10) // JSON response framing.
 	}
 	out, err := io.ReadAll(io.LimitReader(response.Body, limit+1))
@@ -143,6 +145,14 @@ func (remote *remote) request(ctx context.Context, operation string, data json.R
 			return remote.fetch(ctx, http.MethodGet, "revision", nil)
 		case "board":
 			return remote.fetch(ctx, http.MethodGet, "board", nil)
+		case "delta":
+			since, err := strconv.ParseUint(string(data), 10, 53)
+			if err != nil {
+				return nil, http.StatusBadRequest, nil
+			}
+			return remote.fetch(ctx, http.MethodGet, "board?since="+strconv.FormatUint(since, 10), nil)
+		case "patch":
+			return remote.fetch(ctx, http.MethodPatch, "board", data)
 		case "chat", "tools", "presence":
 			return remote.fetch(ctx, http.MethodPost, operation, data)
 		case "save":

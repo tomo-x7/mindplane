@@ -1,6 +1,6 @@
 import { boardPath } from '../board/path.js'
 
-export function setupSharing(onRevision) {
+export function setupSharing(onRevision, canvasEvents) {
   const open = document.querySelector('#share-board')
   const dialog = document.querySelector('#share-dialog')
   const form = document.querySelector('#share-form')
@@ -41,7 +41,7 @@ export function setupSharing(onRevision) {
     }
   }
 
-  const events = new EventSource(boardPath('/api/share/events'))
+  const events = new EventSource(boardPath(canvasEvents ? '/api/share/events?canvas=1' : '/api/share/events'))
   events.addEventListener('message', (event) => {
     const revision = Number(event.data)
     if (Number.isSafeInteger(revision) && revision > 0) onRevision(revision)

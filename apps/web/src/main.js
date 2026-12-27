@@ -10,7 +10,7 @@ import { setupChats } from './chat/chats.js'
 import { loadProvider } from './chat/connection.js'
 import { setupContext } from './chat/context.js'
 import { setupFrames } from './board/frames.js'
-import { applyToolEdit, mergeToolEdit } from './board/sync.js'
+import { applyBoardDelta, applyToolEdit, boardChanges, mergeToolEdit } from './board/sync.js'
 import { captureViewport } from './board/capture.js'
 import { authenticateOwner } from './owner/devices.js'
 import { setupDiagnostics } from './owner/diagnostics.js'
@@ -36,17 +36,20 @@ function showStatus(message, state, retryAction) {
 
 async function openBoard(guest) {
   const endpoint = guest?.prefix ? `${guest.prefix}/api/board` : boardPath(guest ? '/api/guest/board' : '/api/board')
-  function readBoard() {
-    if (guest?.peer?.active) return guest.peer.request('board')
+  function readBoard(since) {
+    if (guest?.peer?.active) {
+      return since === undefined ? guest.peer.request('board') : guest.peer.request('delta', since)
+    }
     if (guest?.relay) return Promise.reject(new Error('WebRTC 接続が終了しました'))
-    return fetch(endpoint, { cache: 'no-store' })
+    const path = since === undefined ? endpoint : endpoint + '?since=' + since
+    return fetch(path, { cache: 'no-store' })
   }
   function writeBoard(body) {
-    if (guest?.peer?.active) return guest.peer.request('save', JSON.parse(body))
+    if (guest?.peer?.active) return guest.peer.request(deltaEnabled ? 'patch' : 'save', JSON.parse(body))
     if (guest?.relay) return Promise.reject(new Error('WebRTC 接続が終了しました'))
-    return fetch(endpoint, {
-      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body,
-    })
+    const headers = { 'Content-Type': 'application/json' }
+    if (deltaEnabled && !guest) headers['X-Mindplane-Board-Epoch'] = boardEpoch
+    return fetch(endpoint, { method: deltaEnabled ? 'PATCH' : 'PUT', headers, body })
   }
   const viewer = guest?.role === 'viewer'
   showStatus('ボードを読み込み中', 'pending')
@@ -74,6 +77,7 @@ async function openBoard(guest) {
   if (viewer) editor.setTool('hand')
   showStatus(viewer ? '閲覧中' : '保存済み', 'saved')
 
+  const deltaEnabled = initial.syncVersion === 1
   let revision = initial.revision
   let base = structuredClone(initial)
   let syncing
@@ -113,13 +117,26 @@ async function openBoard(guest) {
     return inFlight
   }
 
-  async function persist(savingChanges) {
+  async function persist(savingChanges, retryConflict = true) {
     try {
-      const body = JSON.stringify(localSnapshot())
+      const local = localSnapshot()
+      const patch = deltaEnabled && boardChanges(base, local, guest)
+      if (deltaEnabled && !Object.keys(patch).length) {
+        savedChanges = savingChanges
+        if (changes === savedChanges) showStatus('保存済み', 'saved')
+        return true
+      }
+      const body = JSON.stringify(deltaEnabled ? { revision, changes: patch } : local)
       const response = await writeBoard(body)
       if (response.status === 409) {
+        if (deltaEnabled && retryConflict) {
+          const before = revision
+          const result = await importRemote()
+          if (!result && conflict) return false
+          if (revision > before) return persist(changes, false)
+        }
         conflict = true
-        showStatus('別のタブで更新されました。再読み込みが必要です', 'error')
+        showStatus('別の編集と競合しました。再読み込みが必要です', 'error', () => location.reload())
         return false
       }
       if (response.status === 413) {
@@ -128,8 +145,9 @@ async function openBoard(guest) {
       }
       if (!response.ok) throw new Error('Could not save board')
       const saved = await response.json()
+      base = deltaEnabled ? applyBoardDelta(base, { from: revision, revision: saved.revision, changes: JSON.parse(body).changes })
+        : JSON.parse(body)
       revision = saved.revision
-      base = JSON.parse(body)
       base.revision = revision
       savedChanges = savingChanges
       showUndo()
@@ -174,40 +192,51 @@ async function openBoard(guest) {
     if (inFlight) await inFlight
     if (toolRevision <= revision) return true
     try {
-      const response = await readBoard()
-      if (!response.ok) throw new Error('Board snapshot unavailable')
-      if (!guest && response.headers.get('X-Mindplane-Board-Epoch') !== boardEpoch) {
-        boardReplaced()
-        return false
-      }
-      const remote = await response.json()
-      const merged = mergeToolEdit(base, localSnapshot(), remote, guest)
-      if (!merged) {
-        conflict = true
-        showStatus('別の編集と競合しました。再読み込みが必要です', 'error')
-        return false
-      }
-      applyToolEdit(store, initial, merged)
-      revision = remote.revision
-      base = remote
-      conflict = false
-      syncCharts()
-      syncFrames()
-      syncAttachments()
-      context.scheduleRefresh()
-      syncChats()
-      if (!guest) {
-        const state = document.querySelector('#ai-board-status')
-        state.textContent = remoteKind === 'guest' ? 'ゲスト編集を反映しました' :
-          (toolChange?.undo ? 'AI 編集を反映しました' : 'AI 編集を元に戻しました')
-        state.hidden = false
-      }
-      if (changes === savedChanges) showStatus(viewer ? '閲覧中' : '保存済み', 'saved')
-      return true
+      return await importRemote()
     } catch {
-      showStatus('AI 編集を読み込めませんでした', 'error', syncToolEdit)
+      showStatus('ボードの更新を読み込めませんでした', 'error', syncToolEdit)
       return false
     }
+  }
+
+  async function importRemote() {
+    let incremental = deltaEnabled
+    let response = await readBoard(incremental ? revision : undefined)
+    if (incremental && response.status === 409) {
+      incremental = false
+      response = await readBoard()
+    }
+    if (!response.ok) throw new Error('Board sync unavailable')
+    if (!guest && response.headers.get('X-Mindplane-Board-Epoch') !== boardEpoch) {
+      boardReplaced()
+      return false
+    }
+    const data = await response.json()
+    const remote = incremental ? applyBoardDelta(base, data) : data
+    if (remote.revision <= revision) return false
+    const merged = mergeToolEdit(base, localSnapshot(), remote, guest, incremental)
+    if (!merged) {
+      conflict = true
+      showStatus('別の編集と競合しました。再読み込みが必要です', 'error', () => location.reload())
+      return false
+    }
+    applyToolEdit(store, initial, merged)
+    revision = remote.revision
+    base = remote
+    conflict = false
+    syncCharts()
+    syncFrames()
+    syncAttachments()
+    context.scheduleRefresh()
+    syncChats()
+    if (!guest) {
+      const state = document.querySelector('#ai-board-status')
+      state.textContent = remoteKind === 'tool' ?
+        (toolChange?.undo ? 'AI 編集を反映しました' : 'AI 編集を元に戻しました') : 'ボードの更新を反映しました'
+      state.hidden = false
+    }
+    if (changes === savedChanges) showStatus(viewer ? '閲覧中' : '保存済み', 'saved')
+    return true
   }
 
   async function flush() {
@@ -317,7 +346,7 @@ async function openBoard(guest) {
     }
   } else {
     syncChats = setupChats(initial.chats, initial.views, cards, context, changed, flush, provider, extract, { boardEpoch, boardReplaced })
-    setupSharing((incoming) => receiveRevision(incoming, 'guest'))
+    setupSharing((incoming) => receiveRevision(incoming, 'canvas'), deltaEnabled)
     setupBoards(flush)
     document.querySelector('#download-board').href = boardPath('/api/board/archive')
     setupJoinAI(flush)

@@ -174,7 +174,7 @@ function peerAPI(connection, channel) {
     if (closed) return Promise.reject(new Error('WebRTC 接続が終了しました'))
     const messageID = ++id
     return new Promise((resolve, reject) => {
-      const timeout = op === 'board' || op === 'save' ? boardTransferTimeout : 16000
+      const timeout = ['board', 'save', 'delta', 'patch'].includes(op) ? boardTransferTimeout : 16000
       const timer = setTimeout(() => pending.get(messageID)?.reject(new Error('WebRTC の応答を待てませんでした')), timeout)
       const finish = (callback) => (result) => {
         clearTimeout(timer)

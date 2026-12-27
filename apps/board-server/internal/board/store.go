@@ -42,6 +42,8 @@ type Store struct {
 	guestChanged  chan struct{}
 	guestRevision uint64
 	epoch         string
+	history       []revisionChange
+	historySize   int
 }
 
 // Open loads the board file, its recovery copy, or the legacy working file.
@@ -112,17 +114,28 @@ func (board *Store) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	switch r.Method {
 	case http.MethodGet:
+		if r.URL.Query().Has("since") {
+			result, epoch, err := board.Delta(r.URL.Query().Get("since"), nil)
+			w.Header().Set(EpochHeader, epoch)
+			WriteDelta(w, result, err)
+			return
+		}
 		AllowTransfer(w)
 		board.mu.Lock()
 		state := board.state
 		w.Header().Set(EpochHeader, board.epoch)
 		board.mu.Unlock()
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(state)
+		json.NewEncoder(w).Encode(struct {
+			boardState
+			SyncVersion int `json:"syncVersion"`
+		}{state, syncVersion})
+	case http.MethodPatch:
+		board.patch(w, r)
 	case http.MethodPut:
 		board.save(w, r)
 	default:
-		w.Header().Set("Allow", "GET, PUT")
+		w.Header().Set("Allow", "GET, PUT, PATCH")
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 	}
 }
@@ -212,26 +225,9 @@ func (board *Store) save(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	*next.Revision = *board.state.Revision + 1
-	// A snapshot can change chat metadata and layout. Transcript updates come
-	// from the chat API and may have arrived since this browser last read it.
-	for id, chat := range next.Chats {
-		chat.LastTurn = nil
-		chat.GuestOwner = ""
-		if current, ok := board.state.Chats[id]; ok {
-			chat.Messages, chat.LastTurn = current.Messages, current.LastTurn
-			if current.GuestOwner != "" {
-				chat = current
-			}
-		}
-		next.Chats[id] = chat
-	}
-	for id, chat := range board.state.Chats {
-		if chat.LastTurn != nil && chat.LastTurn.Status == TurnRunning {
-			if _, ok := next.Chats[id]; !ok {
-				http.Error(w, "chat has an active turn", http.StatusConflict)
-				return
-			}
-		}
+	if err := preserveChatState(board.state.Chats, next.Chats); err != nil {
+		http.Error(w, "chat has an active turn", http.StatusConflict)
+		return
 	}
 
 	if err := board.commit(next); errors.Is(err, ErrBoardTooLarge) {
@@ -248,6 +244,30 @@ func (board *Store) save(w http.ResponseWriter, r *http.Request) {
 	}{*next.Revision})
 }
 
+func preserveChatState(current, next map[string]boardChat) error {
+	// A snapshot can change chat metadata and layout. Transcript updates come
+	// from the chat API and may have arrived since this browser last read it.
+	for id, chat := range next {
+		chat.LastTurn = nil
+		chat.GuestOwner = ""
+		if previous, ok := current[id]; ok {
+			chat.Messages, chat.LastTurn = previous.Messages, previous.LastTurn
+			if previous.GuestOwner != "" {
+				chat = previous
+			}
+		}
+		next[id] = chat
+	}
+	for id, chat := range current {
+		if chat.LastTurn != nil && chat.LastTurn.Status == TurnRunning {
+			if _, ok := next[id]; !ok {
+				return ErrRevisionConflict
+			}
+		}
+	}
+	return nil
+}
+
 // commit replaces the immutable in-memory state only after a durable file
 // replacement. The caller holds mu across the read, edit and commit.
 func (board *Store) commit(next boardState) error {
@@ -262,6 +282,9 @@ func (board *Store) commit(next boardState) error {
 		return err
 	}
 	revisionChanged := *board.state.Revision != *next.Revision
+	if revisionChanged {
+		board.recordRevision(board.state, next)
+	}
 	board.state, board.hasFile = next, true
 	if revisionChanged && board.canvasChanged != nil {
 		close(board.canvasChanged)

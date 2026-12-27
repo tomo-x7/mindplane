@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strconv"
 	"sync"
 	"time"
 
@@ -412,10 +413,18 @@ func (peer *link) dispatch(message request) response {
 		method, path = http.MethodGet, "/api/guest/session"
 	case "board":
 		method, path = http.MethodGet, "/api/guest/board"
+	case "delta":
+		var since *uint64
+		if json.Unmarshal(message.Data, &since) != nil || since == nil {
+			return response{ID: message.ID, Status: http.StatusBadRequest}
+		}
+		method, path = http.MethodGet, "/api/guest/board?since="+strconv.FormatUint(*since, 10)
 	case "revision":
 		method, path = http.MethodGet, "/api/guest/revision"
 	case "save":
 		method, path = http.MethodPut, "/api/guest/board"
+	case "patch":
+		method, path = http.MethodPatch, "/api/guest/board"
 	case "chat":
 		method, path = http.MethodPost, "/api/guest/chat"
 	case "tools":
