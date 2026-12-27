@@ -1,0 +1,22 @@
+{
+  "name": "mindplane-signaling",
+  "main": "src/worker.js",
+  "compatibility_date": "2026-12-01",
+  // Keep previously issued invitations on the workers.dev endpoint reachable.
+  "workers_dev": true,
+  "routes": [
+    { "pattern": "mindplane.tomo-x.win", "custom_domain": true }
+  ],
+  "assets": {
+    "directory": "../../apps/web/dist",
+    "run_worker_first": ["/rooms", "/rooms/*"]
+  },
+  "durable_objects": {
+    "bindings": [
+      { "name": "ROOMS", "class_name": "SignalingRoom" }
+    ]
+  },
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["SignalingRoom"] }
+  ]
+}

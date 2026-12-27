@@ -161,10 +161,13 @@ jobs:
           trap 'rm -f "$secret_file" "$deploy_output"' EXIT
           jq -n '{CREATE_TOKEN: env.MINDPLANE_SIGNAL_CREATE_TOKEN}' > "$secret_file"
           WRANGLER_OUTPUT_FILE_PATH="$deploy_output" pnpm dlx wrangler@4.177.0 deploy \
-            --config services/signaling/wrangler.toml --keep-vars --secrets-file "$secret_file" --tag "$GITHUB_REF_NAME"
-          url=$(jq -rs '[.[] | select(.type == "deploy") | .targets[]? | select(test("^https://[a-z0-9.-]+\\.workers\\.dev/?$"))] | first // empty' "$deploy_output")
-          if [[ -z "$url" ]]; then
-            echo 'Wrangler did not report a workers.dev endpoint.' >&2
+            --config services/signaling/wrangler.jsonc --keep-vars --secrets-file "$secret_file" --tag "$GITHUB_REF_NAME"
+          if ! url=$(jq -ers '
+            [.[] | select(.type == "deploy") | .targets[]?
+              | capture("^(?<host>[a-z0-9.-]+) \\(custom domain\\)$").host]
+            | unique | if length == 1 then "https://" + .[0] else empty end
+          ' "$deploy_output"); then
+            echo 'Wrangler did not report exactly one custom domain.' >&2
             exit 1
           fi
           echo "url=$url" >> "$GITHUB_OUTPUT"

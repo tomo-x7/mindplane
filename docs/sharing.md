@@ -22,7 +22,7 @@ WebRTC が有効なホストは、Web の「運用状況」からも STUN・TURN
 ホストの HTTP ポートを公開しない場合は、シグナリングとゲスト Web UI を配信する Cloudflare Worker を用意します。一つの Worker に両方をデプロイでき、ホストの起動時に同じ URL を指定できます。[Cloudflare の配信設定](../services/signaling/README.md)
 
 ```sh
-go run . -signaling https://mindplane-signaling.example.workers.dev -guest-web https://mindplane-signaling.example.workers.dev \
+go run . -signaling https://mindplane.tomo-x.win -guest-web https://mindplane.tomo-x.win \
   -stun stun:stun.l.google.com:19302
 ```
 
