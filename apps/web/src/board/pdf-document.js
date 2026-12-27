@@ -1,4 +1,4 @@
-import { getDocument, GlobalWorkerOptions } from 'pdfjs-dist'
+import { getDocument, GlobalWorkerOptions, PDFWorker } from 'pdfjs-dist'
 import workerURL from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
 
 const maxPages = 300
@@ -33,45 +33,38 @@ class PackagedFonts {
   }
 }
 
-function openPdf(data, signal) {
+let previewWorker
+let previewDocuments = 0
+
+export function openPdf(data, { signal, preview = false } = {}) {
   signal?.throwIfAborted()
+  // Expanded cards share a single worker while they have open documents.
+  const worker = preview ? (previewWorker ??= new PDFWorker()) : undefined
+  if (worker) previewDocuments++
   const task = getDocument({
-    data, isEvalSupported: false, useWorkerFetch: false, CMapReaderFactory: PackagedCMaps,
+    data, worker, isEvalSupported: false, useWorkerFetch: false, CMapReaderFactory: PackagedCMaps,
     StandardFontDataFactory: PackagedFonts, useSystemFonts: false, enableXfa: false,
   })
   let closing
-  const stop = () => { closing ??= task.destroy().catch(() => {}) }
+  function stop() {
+    closing ??= task.destroy().catch(() => {}).finally(() => {
+      if (worker && --previewDocuments === 0) {
+        worker.destroy()
+        previewWorker = undefined
+      }
+    })
+    return closing
+  }
   const timer = setTimeout(stop, 15000)
   task.onPassword = stop
   signal?.addEventListener('abort', stop, { once: true })
   return {
-    document: task.promise,
+    document: preview ? task.promise.finally(() => clearTimeout(timer)) : task.promise,
     close() {
       clearTimeout(timer)
       signal?.removeEventListener('abort', stop)
-      stop()
-      return closing
+      return stop()
     },
-  }
-}
-
-export async function renderPdfCover(data, signal) {
-  const pdf = openPdf(data, signal)
-  try {
-    const source = await pdf.document
-    const page = await source.getPage(1)
-    const size = page.getViewport({ scale: 1 })
-    const viewport = page.getViewport({ scale: Math.min(560 / size.width, 840 / size.height) })
-    const canvas = document.createElement('canvas')
-    canvas.width = Math.ceil(viewport.width)
-    canvas.height = Math.ceil(viewport.height)
-    canvas.setAttribute('aria-label', 'PDF の1ページ目')
-    canvas.setAttribute('role', 'img')
-    await page.render({ canvas, viewport, background: '#fff' }).promise
-    signal?.throwIfAborted()
-    return { canvas, pageCount: source.numPages }
-  } finally {
-    await pdf.close()
   }
 }
 
