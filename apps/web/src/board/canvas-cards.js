@@ -178,11 +178,6 @@ export function canvasCards(editor, layer) {
   }
   editor.on('tool', syncTool)
   syncTool()
-  layer.addEventListener('wheel', (event) => {
-    if (!event.target.closest('.chart-card')) return
-    event.preventDefault()
-    editor.container.dispatchEvent(new WheelEvent('wheel', event))
-  }, { passive: false })
   new ResizeObserver(scheduleLayout).observe(layer)
   return { mount, remove, fit, centered, fromScreen, scheduleLayout, itemBounds }
 }

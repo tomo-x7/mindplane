@@ -2,6 +2,7 @@ import { buildWatermark, Editor, Store } from '@quickdrawjs/core'
 import '@quickdrawjs/core/quickdraw.css'
 import './style.css'
 import { canvasCards } from './board/canvas-cards.js'
+import { setupBoardWheel } from './board/wheel.js'
 import { setupCanvasToolbar } from './board/toolbar.js'
 import { setupAttachments } from './board/attachments.js'
 import { setupContextLasso } from './board/context-lasso.js'
@@ -78,6 +79,7 @@ async function openBoard(guest) {
   })
   editor.container.dataset.qdTheme = editor.theme.id
   buildWatermark(editor)
+  setupBoardWheel(editor)
   if (viewer) editor.setTool('hand')
   showStatus(viewer ? '閲覧中' : '保存済み', 'saved')
 
