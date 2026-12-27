@@ -89,6 +89,7 @@ func openBoardRuntime(path, legacy, scope string, params boardOptions, provider 
 		app.tools.Register(app.owner)
 	}
 	app.chats = chatrun.NewWithLimit(store, provider, grant, params.aiLimit)
+	app.chats.LoadNativeSessions(filepath.Join(filepath.Dir(path), "ai-sessions.json"))
 	app.chats.Register(app.owner)
 	app.share = guestshare.NewAt(store, params.secure, scope)
 	app.share.OnChatUpdate(app.chats.Notify)

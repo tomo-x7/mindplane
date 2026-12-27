@@ -189,13 +189,6 @@ func (provider *stdioProvider) Run(ctx context.Context, prompt string, tools *MC
 		return err
 	}
 	defer os.RemoveAll(dir)
-	args := provider.Args
-	if provider.Type == "claude" {
-		args, err = provider.claudeArgs(dir, tools)
-		if err != nil {
-			return err
-		}
-	}
 	command := provider.Command
 	if provider.Release != "" {
 		command, err = provider.resolveRelease(provider.Release)
@@ -203,7 +196,19 @@ func (provider *stdioProvider) Run(ctx context.Context, prompt string, tools *MC
 			return fmt.Errorf("locate managed AI release: %w", err)
 		}
 	}
-	conn, err := openRPC(command, args, dir, providerEnv(provider.Type, provider.Env))
+	workspace := dir
+	native := nativeSession(ctx)
+	if provider.Type != "codex" && native != nil && native.Directory != "" {
+		if err := os.MkdirAll(native.Directory, 0o700); err == nil {
+			workspace = native.Directory
+		} else {
+			ctx = WithNativeSession(ctx, nil)
+		}
+	}
+	if provider.Type == "claude" {
+		return provider.runClaude(ctx, command, dir, workspace, prompt, tools, emit)
+	}
+	conn, err := openRPC(command, provider.Args, workspace, providerEnv(provider.Type, provider.Env))
 	if err != nil {
 		return err
 	}
@@ -212,10 +217,8 @@ func (provider *stdioProvider) Run(ctx context.Context, prompt string, tools *MC
 	switch provider.Type {
 	case "codex":
 		return provider.codex(ctx, conn, dir, prompt, tools, emit)
-	case "claude":
-		return provider.claude(ctx, conn, prompt, emit)
 	default:
-		return provider.acp(ctx, conn, dir, prompt, tools, emit)
+		return provider.acp(ctx, conn, workspace, prompt, tools, emit)
 	}
 }
 

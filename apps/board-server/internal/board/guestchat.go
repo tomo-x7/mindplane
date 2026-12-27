@@ -57,9 +57,12 @@ func (board *Store) GuestChat(actor GuestActor, id string) (ChatState, error) {
 		return ChatState{}, ErrChatNotFound
 	}
 	state := ChatState{Messages: slices.Clone(chat.Messages)}
-	if chat.GuestOwner == actor.ID && chat.LastTurn != nil {
-		turn := *chat.LastTurn
-		state.Turn = &turn
+	if chat.GuestOwner == actor.ID {
+		state.SourceChat = chat.SourceChat
+		if chat.LastTurn != nil {
+			turn := *chat.LastTurn
+			state.Turn = &turn
+		}
 	}
 	return state, nil
 }

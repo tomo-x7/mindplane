@@ -13,6 +13,8 @@ func (service *Service) ReplaceBoard(replace func() error) error {
 		return err
 	}
 	clear(service.failed)
+	clear(service.native.saved)
+	service.native.write()
 	service.publishLocked("")
 	return nil
 }

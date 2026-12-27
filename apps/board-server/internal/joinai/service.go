@@ -8,6 +8,8 @@ import (
 	"io"
 	"mime"
 	"net/http"
+	"os"
+	"path/filepath"
 	"sync"
 	"time"
 
@@ -33,6 +35,7 @@ type session struct {
 	tools   *boardtools.Host
 	handler http.Handler
 	cancel  context.CancelFunc
+	dir     string
 }
 
 func New(provider func() agent.Provider, tools, writable bool) *Service {
@@ -97,6 +100,10 @@ func (service *Service) join(w http.ResponseWriter, r *http.Request) {
 	}
 	lifetime, done := context.WithDeadline(context.Background(), remote.info.Expires)
 	active := &session{remote: remote, chats: chatrun.New(remote, provider, grant), cancel: done, tools: tools}
+	if dir, err := os.MkdirTemp("", "mindplane-guest-sessions-"); err == nil {
+		active.dir = dir
+		active.chats.LoadNativeSessions(filepath.Join(dir, "ai-sessions.json"))
+	}
 	active.handler = active.routes()
 	service.sessions[id] = active
 	service.mu.Unlock()
@@ -156,6 +163,9 @@ func (service *Service) end(id string, leave bool) {
 	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
 	defer cancel()
 	active.chats.Stop(ctx)
+	if active.dir != "" {
+		os.RemoveAll(active.dir)
+	}
 	if active.tools != nil {
 		active.tools.Close()
 	}

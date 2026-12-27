@@ -38,6 +38,7 @@ type liveTurn struct {
 	steering      chan<- agent.SteeringRequest
 	pendingSteer  *steeringSubmission
 	steerRequests map[string]*steeringSubmission
+	session       *sessionRun
 }
 
 type pendingApproval struct {
@@ -80,6 +81,7 @@ type Service struct {
 	provider agent.Provider
 	grant    func() (agent.MCPConnection, func(), error)
 	limit    *RunLimit
+	native   nativeSessions
 
 	mu       sync.Mutex
 	running  map[string]*liveTurn
@@ -114,7 +116,7 @@ func New(store Transcript, provider agent.Provider, grant func() (agent.MCPConne
 
 func NewWithLimit(store Transcript, provider agent.Provider, grant func() (agent.MCPConnection, func(), error), limit *RunLimit) *Service {
 	return &Service{
-		board: store, provider: provider, grant: grant, limit: limit, running: make(map[string]*liveTurn),
+		board: store, provider: provider, grant: grant, limit: limit, native: newNativeSessions(), running: make(map[string]*liveTurn),
 		failed: make(map[string]turnState), watchers: make(map[chan string]struct{}), done: make(chan struct{}),
 		queues: make(map[string][]queuedTurn),
 	}
@@ -217,8 +219,10 @@ func (service *Service) startLocked(chatID string, turn queuedTurn) error {
 	if run && !service.limit.acquire() {
 		return errCapacity
 	}
+	session := service.prepareNativeLocked(chatID, turn.provider)
 	prompt, added, err := service.board.BeginTurn(chatID, turn.ID, turn.Text, run)
 	if err != nil || !added {
+		service.releaseNativeLocked(session)
 		if run {
 			service.limit.release()
 		}
@@ -227,7 +231,7 @@ func (service *Service) startLocked(chatID string, turn queuedTurn) error {
 	delete(service.failed, chatID)
 	if provider := turn.provider; provider != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), maxRun)
-		entry := &liveTurn{id: turn.ID, cancel: cancel}
+		entry := &liveTurn{id: turn.ID, cancel: cancel, session: session}
 		service.running[chatID] = entry
 		service.recordLocked(provider.Name(), "started", "")
 		service.tasks.Go(func() { service.run(ctx, chatID, entry, prompt, provider) })
@@ -282,6 +286,7 @@ func (service *Service) run(ctx context.Context, chatID string, entry *liveTurn,
 			service.mu.Lock()
 			log.Printf("AI board tools: %v", err)
 			saveErr := service.board.FinishTurn(chatID, entry.id, board.TurnFailed, "")
+			service.releaseNativeLocked(entry.session)
 			delete(service.running, chatID)
 			service.limit.release()
 			service.recordLocked(provider.Name(), board.TurnFailed, "board_tools")
@@ -301,6 +306,10 @@ func (service *Service) run(ctx context.Context, chatID string, entry *liveTurn,
 	runContext = agent.WithSteering(runContext, func(pipe chan<- agent.SteeringRequest) {
 		service.bindSteering(chatID, entry, pipe)
 	})
+	if entry.session != nil {
+		entry.session.request.CurrentPrompt = board.CurrentPrompt(prompt)
+		runContext = agent.WithNativeSession(runContext, &entry.session.request)
+	}
 	err := provider.Run(runContext, prompt, tools, func(text string) error {
 		service.mu.Lock()
 		defer service.mu.Unlock()
@@ -337,6 +346,7 @@ func (service *Service) run(ctx context.Context, chatID string, entry *liveTurn,
 		service.failed[chatID] = turnState{Turn: board.Turn{ID: entry.id, Status: board.TurnFailed}, Problem: "login_required"}
 	}
 	saveErr := service.board.FinishTurn(chatID, entry.id, status, answer)
+	service.finishNativeLocked(chatID, entry.session, status == board.TurnComplete && saveErr == nil)
 	if err := saveErr; err != nil {
 		log.Printf("save AI result: %v", err)
 		if errors.Is(err, board.ErrBoardTooLarge) {

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 )
 
 func initializeCodex(ctx context.Context, conn *rpc, handle func(rpcMessage) error) (string, error) {
@@ -102,17 +103,14 @@ func (provider *stdioProvider) codex(ctx context.Context, conn *rpc, dir, prompt
 	if provider.Model != "" {
 		params["model"] = provider.Model
 	}
-	var thread struct {
-		Thread struct {
-			ID string `json:"id"`
-		} `json:"thread"`
-	}
-	if err := conn.call(ctx, "thread/start", params, &thread, handle); err != nil {
+	session := nativeSession(ctx)
+	var resumed bool
+	threadID, resumed, err = openCodexThread(ctx, conn, params, session, handle)
+	if err != nil {
 		return err
 	}
-	threadID = thread.Thread.ID
-	if threadID == "" {
-		return errors.New("Codex returned no thread ID")
+	if resumed {
+		prompt = session.CurrentPrompt
 	}
 
 	var turn struct {
@@ -162,6 +160,9 @@ func (provider *stdioProvider) codex(ctx context.Context, conn *rpc, dir, prompt
 	}
 	switch status {
 	case "completed":
+		if session != nil {
+			session.ID = threadID
+		}
 		return nil
 	case "interrupted":
 		return context.Canceled
@@ -171,4 +172,42 @@ func (provider *stdioProvider) codex(ctx context.Context, conn *rpc, dir, prompt
 		}
 		return errors.New("Codex turn failed")
 	}
+}
+
+func openCodexThread(ctx context.Context, conn *rpc, params map[string]any, session *NativeSession, handle func(rpcMessage) error) (string, bool, error) {
+	call := func(method string, args map[string]any) (string, error) {
+		var result struct {
+			Thread struct {
+				ID string `json:"id"`
+			} `json:"thread"`
+		}
+		err := conn.call(ctx, method, args, &result, handle)
+		if err != nil {
+			return "", err
+		}
+		if result.Thread.ID == "" {
+			return "", errors.New("Codex returned no thread ID")
+		}
+		return result.Thread.ID, nil
+	}
+	if session != nil {
+		params["ephemeral"] = false
+		existing, method := session.Resume, "thread/resume"
+		if session.Fork != "" {
+			existing, method = session.Fork, "thread/fork"
+		}
+		if existing != "" {
+			options := maps.Clone(params)
+			options["threadId"] = existing
+			if method == "thread/resume" {
+				delete(options, "ephemeral")
+			}
+			id, err := call(method, options)
+			if err == nil && (id == existing) == (method == "thread/resume") {
+				return id, true, nil
+			}
+		}
+	}
+	id, err := call("thread/start", params)
+	return id, false, err
 }

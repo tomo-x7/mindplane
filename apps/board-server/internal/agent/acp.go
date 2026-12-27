@@ -67,6 +67,11 @@ func (provider *stdioProvider) acp(ctx context.Context, conn *rpc, dir, prompt s
 	var init struct {
 		ProtocolVersion int `json:"protocolVersion"`
 		Capabilities    struct {
+			LoadSession bool `json:"loadSession"`
+			Session     struct {
+				Resume json.RawMessage `json:"resume"`
+				Fork   json.RawMessage `json:"fork"`
+			} `json:"sessionCapabilities"`
 			MCP struct {
 				HTTP bool `json:"http"`
 			} `json:"mcpCapabilities"`
@@ -93,8 +98,36 @@ func (provider *stdioProvider) acp(ctx context.Context, conn *rpc, dir, prompt s
 			"headers": []map[string]string{{"name": "Authorization", "value": "Bearer " + tools.Token}},
 		})
 	}
-	if err := conn.call(ctx, "session/new", map[string]any{"cwd": dir, "mcpServers": servers}, &session, handle); err != nil {
-		return err
+	options := map[string]any{"cwd": dir, "mcpServers": servers}
+	native := nativeSession(ctx)
+	resumeSupported := len(init.Capabilities.Session.Resume) > 0 && init.Capabilities.Session.Resume[0] == '{'
+	forkSupported := len(init.Capabilities.Session.Fork) > 0 && init.Capabilities.Session.Fork[0] == '{'
+	if native != nil {
+		var loaded json.RawMessage
+		if native.Resume != "" && (resumeSupported || init.Capabilities.LoadSession) {
+			options["sessionId"] = native.Resume
+			method := "session/load"
+			if resumeSupported {
+				method = "session/resume"
+			}
+			if conn.call(ctx, method, options, &loaded, handle) == nil {
+				session.ID = native.Resume
+			}
+		} else if native.Fork != "" && forkSupported {
+			options["sessionId"] = native.Fork
+			if err := conn.call(ctx, "session/fork", options, &session, handle); err != nil || session.ID == native.Fork {
+				session.ID = ""
+			}
+		}
+		delete(options, "sessionId")
+		if session.ID != "" {
+			prompt = native.CurrentPrompt
+		}
+	}
+	if session.ID == "" {
+		if err := conn.call(ctx, "session/new", options, &session, handle); err != nil {
+			return err
+		}
 	}
 	if session.ID == "" {
 		return errors.New("provider returned no session ID")
@@ -115,6 +148,9 @@ func (provider *stdioProvider) acp(ctx context.Context, conn *rpc, dir, prompt s
 	}
 	switch result.StopReason {
 	case "end_turn", "max_tokens", "max_turn_requests":
+		if native != nil && (init.Capabilities.LoadSession || resumeSupported || forkSupported) {
+			native.ID = sessionID
+		}
 		return nil
 	case "cancelled":
 		return context.Canceled
