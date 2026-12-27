@@ -107,5 +107,27 @@ export function connectChats(hasChat, visibleChats, applyState, prefix = '', lif
     if (!response.ok) throw new Error('承認の反映を確認できませんでした')
   }
 
-  return { refresh, submit, cancel, approve, resumeQueue }
+  async function steer(id, turn, submission, text) {
+    const epoch = generation
+    const headers = { 'Content-Type': 'application/json' }
+    if (lifecycle.boardEpoch) headers['X-Mindplane-Board-Epoch'] = lifecycle.boardEpoch
+    const response = await fetch(`${root}/${encodeURIComponent(id)}/turns/${encodeURIComponent(turn)}/steer`, {
+      method: 'POST', headers, body: JSON.stringify({ id: submission, text }),
+    })
+    if (response.status === 412) {
+      lifecycle.boardReplaced?.()
+      throw new Error('ボードを再読み込みしてから送信してください')
+    }
+    if (response.status === 409) {
+      refresh(id)
+      throw new Error('実行中の応答に追加入力できません。送信予約を使えます')
+    }
+    if (response.status === 507) throw new Error('追加入力は AI に届きましたが、ボードに保存できませんでした')
+    if (response.status === 504) throw new Error('追加入力の受付を確認中です。同じ入力で再確認できます')
+    if (!response.ok) throw new Error('追加入力を送信できませんでした')
+    accept(id, await response.json(), epoch)
+    if (epoch !== generation) refresh(id)
+  }
+
+  return { refresh, submit, cancel, approve, resumeQueue, steer }
 }

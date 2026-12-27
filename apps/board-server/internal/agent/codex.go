@@ -7,14 +7,16 @@ import (
 	"errors"
 )
 
-func initializeCodex(ctx context.Context, conn *rpc, handle func(rpcMessage) error) error {
-	var initialized json.RawMessage
+func initializeCodex(ctx context.Context, conn *rpc, handle func(rpcMessage) error) (string, error) {
+	var initialized struct {
+		UserAgent string `json:"userAgent"`
+	}
 	if err := conn.call(ctx, "initialize", map[string]any{
 		"clientInfo": map[string]string{"name": "mindplane", "title": "Mindplane", "version": "0.1.0"},
 	}, &initialized, handle); err != nil {
-		return err
+		return "", err
 	}
-	return conn.notification(ctx, "initialized", nil)
+	return initialized.UserAgent, conn.notification(ctx, "initialized", nil)
 }
 
 func (provider *stdioProvider) codex(ctx context.Context, conn *rpc, dir, prompt string, tools *MCPConnection, emit func(string) error) error {
@@ -82,7 +84,8 @@ func (provider *stdioProvider) codex(ctx context.Context, conn *rpc, dir, prompt
 		return nil
 	}
 
-	if err := initializeCodex(ctx, conn, handle); err != nil {
+	userAgent, err := initializeCodex(ctx, conn, handle)
+	if err != nil {
 		return err
 	}
 	configuration := map[string]any{"web_search": "disabled"}
@@ -117,15 +120,35 @@ func (provider *stdioProvider) codex(ctx context.Context, conn *rpc, dir, prompt
 			ID string `json:"id"`
 		} `json:"turn"`
 	}
-	err := conn.call(ctx, "turn/start", map[string]any{
+	err = conn.call(ctx, "turn/start", map[string]any{
 		"threadId": threadID, "input": []map[string]string{{"type": "text", "text": prompt}},
 	}, &turn, handle)
 	turnID = turn.Turn.ID
+	var steering chan SteeringRequest
+	if bind, ok := ctx.Value(steeringKey{}).(func(chan<- SteeringRequest)); ok &&
+		err == nil && ctx.Err() == nil && status == "" && turnID != "" && codexSupportsSteer(userAgent) {
+		steering = make(chan SteeringRequest, 1)
+		bind(steering)
+		defer bind(nil)
+	}
 	for err == nil && status == "" {
-		var msg rpcMessage
-		msg, err = conn.next(ctx)
-		if err == nil {
-			err = handle(msg)
+		select {
+		case in, open := <-conn.messages:
+			switch {
+			case !open:
+				err = errors.New("provider closed its output")
+			case in.err != nil:
+				err = in.err
+			default:
+				err = handle(in.message)
+			}
+		case next := <-steering:
+			next.Complete(codexSteer(ctx, conn, threadID, turnID, next.Text, func(msg rpcMessage) error {
+				err = handle(msg)
+				return err
+			}))
+		case <-ctx.Done():
+			err = ctx.Err()
 		}
 	}
 	if ctx.Err() != nil {

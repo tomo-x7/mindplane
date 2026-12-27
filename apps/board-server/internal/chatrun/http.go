@@ -1,6 +1,7 @@
 package chatrun
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/tomo-x7/mindplane/apps/board-server/internal/agent"
 	"github.com/tomo-x7/mindplane/apps/board-server/internal/board"
 )
 
@@ -23,6 +25,7 @@ func (service *Service) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/chats/{chat}/queue/resume", service.resume)
 	mux.HandleFunc("DELETE /api/chats/{chat}/turns/{turn}", service.stop)
 	mux.HandleFunc("POST /api/chats/{chat}/turns/{turn}/approval", service.approval)
+	mux.HandleFunc("POST /api/chats/{chat}/turns/{turn}/steer", service.steerTurn)
 	mux.HandleFunc("GET /api/chat-events", service.events)
 }
 
@@ -52,15 +55,17 @@ func (service *Service) read(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, state)
 }
 
-func (service *Service) start(w http.ResponseWriter, r *http.Request) {
+type userSubmission struct {
+	ID   string `json:"id"`
+	Text string `json:"text"`
+}
+
+func readSubmission(w http.ResponseWriter, r *http.Request) (userSubmission, bool) {
+	var submission userSubmission
 	media, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	if err != nil || media != "application/json" {
 		http.Error(w, "expected application/json", http.StatusUnsupportedMediaType)
-		return
-	}
-	var submission struct {
-		ID   string `json:"id"`
-		Text string `json:"text"`
+		return submission, false
 	}
 	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10))
 	decoder.DisallowUnknownFields()
@@ -68,19 +73,27 @@ func (service *Service) start(w http.ResponseWriter, r *http.Request) {
 		var size *http.MaxBytesError
 		if errors.As(err, &size) {
 			http.Error(w, "message exceeds size limit", http.StatusRequestEntityTooLarge)
-			return
+			return submission, false
 		}
 		http.Error(w, "invalid chat submission", http.StatusBadRequest)
-		return
+		return submission, false
 	}
 	var extra json.RawMessage
 	if err := decoder.Decode(&extra); err != io.EOF {
 		http.Error(w, "expected one chat submission", http.StatusBadRequest)
-		return
+		return submission, false
 	}
 	submission.Text = strings.TrimSpace(submission.Text)
 	if !submissionID.MatchString(submission.ID) || submission.Text == "" || len(submission.Text) > 32<<10 {
 		http.Error(w, "invalid submission ID or message length", http.StatusBadRequest)
+		return submission, false
+	}
+	return submission, true
+}
+
+func (service *Service) start(w http.ResponseWriter, r *http.Request) {
+	submission, ok := readSubmission(w, r)
+	if !ok {
 		return
 	}
 	state, err := service.submit(r.PathValue("chat"), submission.ID, submission.Text, r.Header.Get(board.EpochHeader))
@@ -89,6 +102,29 @@ func (service *Service) start(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusAccepted, state)
+}
+
+func (service *Service) steerTurn(w http.ResponseWriter, r *http.Request) {
+	submission, ok := readSubmission(w, r)
+	if !ok {
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+	defer cancel()
+	state, err := service.steer(ctx, r.PathValue("chat"), r.PathValue("turn"),
+		submission.ID, submission.Text, r.Header.Get(board.EpochHeader))
+	switch {
+	case err == nil:
+		writeJSON(w, http.StatusOK, state)
+	case errors.Is(err, errSteerSave):
+		http.Error(w, "steering was accepted but could not be saved", http.StatusInsufficientStorage)
+	case errors.Is(err, errSteerUnavailable), errors.Is(err, agent.ErrSteerRejected):
+		http.Error(w, "steering is unavailable for the active turn", http.StatusConflict)
+	case errors.Is(err, context.DeadlineExceeded), errors.Is(err, context.Canceled):
+		http.Error(w, "steering acknowledgement is pending", http.StatusGatewayTimeout)
+	default:
+		chatError(w, err)
+	}
 }
 
 func (service *Service) stop(w http.ResponseWriter, r *http.Request) {

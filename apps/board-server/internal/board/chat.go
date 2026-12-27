@@ -150,6 +150,39 @@ func (board *Store) finishTurn(chatID, turnID, status, text, owner string) error
 	return board.commit(next)
 }
 
+// SaveSteer appends a user message acknowledged by the provider during an active turn.
+func (board *Store) SaveSteer(chatID, turnID, messageID, text string) error {
+	return board.saveSteer(chatID, turnID, messageID, text, "")
+}
+
+func (board *Store) saveSteer(chatID, turnID, messageID, text, owner string) error {
+	board.mu.Lock()
+	defer board.mu.Unlock()
+	chat, found := board.state.Chats[chatID]
+	if !found {
+		return ErrChatNotFound
+	}
+	if chat.GuestOwner != owner {
+		return ErrChatReadOnly
+	}
+	for _, msg := range chat.Messages {
+		if msg.ID == messageID {
+			if msg.Role == "user" && msg.Text == text {
+				return nil
+			}
+			return ErrTurnActive
+		}
+	}
+	if chat.LastTurn == nil || chat.LastTurn.ID != turnID || chat.LastTurn.Status != TurnRunning {
+		return ErrTurnNotFound
+	}
+	chat.Messages = append(slices.Clone(chat.Messages), Message{ID: messageID, Role: "user", Text: text})
+	next := board.state
+	next.Chats = maps.Clone(next.Chats)
+	next.Chats[chatID] = chat
+	return board.commit(next)
+}
+
 type promptEntry struct {
 	Label string `json:"label"`
 	Text  string `json:"text"`

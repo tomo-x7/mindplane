@@ -330,7 +330,7 @@ dialog .primary-button:disabled { opacity: .6; }
   align-items: flex-start;
 }
 
-#chat-panel button, .chat-composer button {
+#chat-panel button, .chat-input button {
   border: 1px solid #d9d9cf;
   border-radius: .4rem;
   padding: .4rem .55rem;

@@ -88,7 +88,7 @@ function messageItem(message, saved = true, userLabel = '自分', extract) {
   return item
 }
 
-export function composer(provider, send, stop, approve, resumeQueue) {
+export function composer(provider, send, stop, approve, resumeQueue, steer) {
   const box = document.createElement('div')
   box.className = 'chat-input'
   const status = document.createElement('p')
@@ -109,12 +109,14 @@ export function composer(provider, send, stop, approve, resumeQueue) {
     if (!running || stopping) return
     stopping = true
     cancel.disabled = true
+    setSubmitState()
     try {
       await stop(running)
     } catch {
       status.textContent = '中断できませんでした'
       stopping = false
       cancel.disabled = false
+      setSubmitState()
     }
   })
   cancel.hidden = true
@@ -125,6 +127,10 @@ export function composer(provider, send, stop, approve, resumeQueue) {
   form.append(input, submit, cancel)
   const voice = dictationButton(input, failure)
   if (voice) form.append(voice)
+  const steerButton = button('応答中に追加入力', () => {
+    if (running && !steerButton.disabled) sendMessage(running)
+  })
+  steerButton.hidden = true
   const approvals = document.createElement('section')
   approvals.className = 'chat-approval'
   approvals.hidden = true
@@ -132,7 +138,7 @@ export function composer(provider, send, stop, approve, resumeQueue) {
   queue.className = 'chat-queue'
   queue.setAttribute('aria-label', '送信予約')
   queue.hidden = true
-  box.append(status, approvals, queue, form, failure)
+  box.append(status, approvals, queue, form, steerButton, failure)
 
   let pending = false
   let stopping = false
@@ -144,6 +150,7 @@ export function composer(provider, send, stop, approve, resumeQueue) {
 
   function setSubmitState() {
     submit.disabled = pending || (!provider.enabled && Boolean(running || queuedCount))
+    steerButton.disabled = pending || stopping
     submit.textContent = !provider.enabled ? '記録' : running || queuedCount ? '送信予約' : '送信'
   }
 
@@ -191,6 +198,7 @@ export function composer(provider, send, stop, approve, resumeQueue) {
     setSubmitState()
     cancel.hidden = !active || !provider.cancel
     cancel.disabled = stopping
+    steerButton.hidden = !active || !turn?.steer
     const states = {
       running: 'AI 実行中',
       canceled: 'AI の応答を中断しました',
@@ -231,14 +239,19 @@ export function composer(provider, send, stop, approve, resumeQueue) {
 
   form.addEventListener('submit', async (event) => {
     event.preventDefault()
+    if (!submit.disabled) await sendMessage()
+  })
+
+  async function sendMessage(turn) {
     const text = input.value.trim()
-    if (!text || submit.disabled) return
+    if (!text || pending) return
     if (unconfirmed?.text !== text) unconfirmed = { id: crypto.randomUUID(), text }
     pending = true
-    submit.disabled = true
+    setSubmitState()
     failure.hidden = true
     try {
-      await send(unconfirmed.id, text)
+      if (turn) await steer(turn, unconfirmed.id, text)
+      else await send(unconfirmed.id, text)
       if (input.value.trim() === text) input.value = ''
       unconfirmed = undefined
     } catch (error) {
@@ -248,7 +261,7 @@ export function composer(provider, send, stop, approve, resumeQueue) {
       pending = false
       setSubmitState()
     }
-  })
+  }
   update()
   return { box, update }
 }
@@ -328,7 +341,8 @@ export function setupChats(chats, views, cards, context, changed, flush, provide
       if (!await flush()) throw new Error('メッセージ送信前にボードを保存できませんでした')
       await connection.submit(chat.id, id, text)
     }, (id) => connection.cancel(chat.id, id), (turn, request, option) => connection.approve(chat.id, turn, request, option),
-    () => connection.resumeQueue(chat.id))
+    () => connection.resumeQueue(chat.id),
+    (turn, id, text) => connection.steer(chat.id, turn, id, text))
 
     function update() {
       const state = runs.get(chat.id)

@@ -72,6 +72,10 @@ func (board *Store) FinishGuestTurn(actor GuestActor, id, turn, status, text str
 	return board.finishTurn(id, turn, status, text, actor.ID)
 }
 
+func (board *Store) SaveGuestSteer(actor GuestActor, chat, turn, message, text string) error {
+	return board.saveSteer(chat, turn, message, text, actor.ID)
+}
+
 func (board *Store) EndGuestChats(owner string) ([]string, error) {
 	board.mu.Lock()
 	defer board.mu.Unlock()

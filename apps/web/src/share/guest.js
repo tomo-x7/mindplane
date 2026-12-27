@@ -170,7 +170,8 @@ export function setupGuestChats(board, cards, context, session, provider, flush,
       if (!await flush()) throw new Error('メッセージ送信前にボードを保存できませんでした')
       await connection.submit(chat.id, id, text)
     }, (id) => connection.cancel(chat.id, id), (turn, request, option) => connection.approve(chat.id, turn, request, option),
-    () => connection.resumeQueue(chat.id)) : null
+    () => connection.resumeQueue(chat.id),
+    (turn, id, text) => connection.steer(chat.id, turn, id, text)) : null
     function update() {
       const state = runs.get(chat.id)
       history.update(chat.messages, state?.turn?.partial)

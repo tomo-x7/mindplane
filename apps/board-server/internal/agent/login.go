@@ -198,7 +198,7 @@ func startDeviceCode(ctx context.Context, command string, provider *stdioProvide
 		return nil, challenge, err
 	}
 	reject := func(msg rpcMessage) error { return conn.reject(ctx, msg, nil) }
-	if err = initializeCodex(ctx, conn, reject); err == nil {
+	if _, err = initializeCodex(ctx, conn, reject); err == nil {
 		err = conn.call(ctx, "account/login/start", map[string]string{"type": "chatgptDeviceCode"}, &challenge, reject)
 	}
 	target, parseErr := url.Parse(challenge.VerificationURL)

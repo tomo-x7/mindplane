@@ -15,15 +15,16 @@ var (
 )
 
 type ChatRequest struct {
-	Action string  `json:"action"`
-	Chat   string  `json:"chat"`
-	Turn   string  `json:"turn,omitempty"`
-	Title  string  `json:"title,omitempty"`
-	Source string  `json:"source,omitempty"`
-	Text   string  `json:"text,omitempty"`
-	Status string  `json:"status,omitempty"`
-	X      float64 `json:"x,omitempty"`
-	Y      float64 `json:"y,omitempty"`
+	Action  string  `json:"action"`
+	Chat    string  `json:"chat"`
+	Turn    string  `json:"turn,omitempty"`
+	Message string  `json:"message,omitempty"`
+	Title   string  `json:"title,omitempty"`
+	Source  string  `json:"source,omitempty"`
+	Text    string  `json:"text,omitempty"`
+	Status  string  `json:"status,omitempty"`
+	X       float64 `json:"x,omitempty"`
+	Y       float64 `json:"y,omitempty"`
 }
 
 type ChatResult struct {
@@ -74,7 +75,7 @@ func (share *Share) chat(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, http.StatusText(status), status)
 		return
 	}
-	if request.Action == "begin" || request.Action == "finish" {
+	if request.Action == "begin" || request.Action == "finish" || request.Action == "steer" {
 		share.chatUpdates(request.Chat)
 	}
 	respond(w, http.StatusOK, result)
@@ -104,6 +105,13 @@ func (share *Share) applyChat(actor board.GuestActor, request ChatRequest) (resu
 			return result, board.ErrGuestChat
 		}
 		err = share.board.FinishGuestTurn(actor, request.Chat, request.Turn, request.Status, request.Text)
+	case "steer":
+		request.Text = strings.TrimSpace(request.Text)
+		if !turnID.MatchString(request.Turn) || !turnID.MatchString(request.Message) ||
+			request.Text == "" || len(request.Text) > 32<<10 {
+			return result, board.ErrGuestChat
+		}
+		err = share.board.SaveGuestSteer(actor, request.Chat, request.Turn, request.Message, request.Text)
 	default:
 		err = board.ErrGuestChat
 	}

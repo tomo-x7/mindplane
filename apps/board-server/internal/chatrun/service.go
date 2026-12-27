@@ -30,11 +30,14 @@ var (
 )
 
 type liveTurn struct {
-	id       string
-	cancel   context.CancelFunc
-	partial  strings.Builder
-	lastSent time.Time
-	approval *pendingApproval
+	id            string
+	cancel        context.CancelFunc
+	partial       strings.Builder
+	lastSent      time.Time
+	approval      *pendingApproval
+	steering      chan<- agent.SteeringRequest
+	pendingSteer  *steeringSubmission
+	steerRequests map[string]*steeringSubmission
 }
 
 type pendingApproval struct {
@@ -48,6 +51,7 @@ type turnState struct {
 	Partial  string           `json:"partial,omitempty"`
 	Problem  string           `json:"problem,omitempty"`
 	Approval *pendingApproval `json:"approval,omitempty"`
+	Steer    bool             `json:"steer,omitempty"`
 }
 
 type chatState struct {
@@ -131,7 +135,8 @@ func (service *Service) stateLocked(id string) (chatState, error) {
 	switch {
 	case saved.Turn == nil:
 	case service.running[id] != nil:
-		state.Turn = &turnState{Turn: *saved.Turn, Partial: service.running[id].partial.String(), Approval: service.running[id].approval}
+		active := service.running[id]
+		state.Turn = &turnState{Turn: *saved.Turn, Partial: active.partial.String(), Approval: active.approval, Steer: active.steering != nil}
 	case service.failed[id].ID == saved.Turn.ID:
 		failed := service.failed[id]
 		state.Turn = &failed
@@ -274,6 +279,9 @@ func (service *Service) run(ctx context.Context, chatID string, entry *liveTurn,
 	runContext := agent.WithApproval(ctx, func(wait context.Context, permission agent.Permission) string {
 		return service.requestApproval(wait, chatID, entry, permission)
 	})
+	runContext = agent.WithSteering(runContext, func(pipe chan<- agent.SteeringRequest) {
+		service.bindSteering(chatID, entry, pipe)
+	})
 	err := provider.Run(runContext, prompt, tools, func(text string) error {
 		service.mu.Lock()
 		defer service.mu.Unlock()
@@ -338,7 +346,9 @@ func (service *Service) cancel(chatID, turnID string) error {
 	service.mu.Lock()
 	defer service.mu.Unlock()
 	if active := service.running[chatID]; active != nil && active.id == turnID {
+		active.steering = nil
 		active.cancel()
+		service.publishLocked(chatID)
 		return nil
 	}
 	if index := slices.IndexFunc(service.queues[chatID], func(turn queuedTurn) bool { return turn.ID == turnID }); index != -1 {

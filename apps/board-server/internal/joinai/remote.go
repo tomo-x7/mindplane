@@ -236,6 +236,11 @@ func (remote *remote) FinishTurn(id, turn, status, text string) error {
 	return err
 }
 
+func (remote *remote) SaveSteer(id, turn, message, text string) error {
+	_, err := remote.chat(guestshare.ChatRequest{Action: "steer", Chat: id, Turn: turn, Message: message, Text: text})
+	return err
+}
+
 func (remote *remote) tool(ctx context.Context, request guestshare.ToolRequest, result any) error {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
