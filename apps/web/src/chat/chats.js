@@ -72,7 +72,7 @@ function messageItem(message, saved = true, userLabel = '自分', extract, drawi
     const play = playbackButton(message.text, drawingCues)
     if (play) actions.append(play)
     if (extract && message.text.trim()) {
-      actions.append(button('回答を配置', () => extract.text(message.text)))
+      actions.append(button('回答をボードに配置', () => extract.text(message.text)))
       const diagrams = mermaidBlocks(message.text)
       for (const [index, source] of diagrams.entries()) {
         const label = diagrams.length === 1 ? 'Mermaid を配置' : `Mermaid ${index + 1} を配置`
@@ -413,12 +413,13 @@ export function setupChats(chats, views, cards, context, changed, flush, provide
       refreshCard()
       changed()
     })
-    const remove = button('外す', () => {
+    const remove = button('カードを削除', () => {
       cards.remove(view.id)
       mounted.delete(view.id)
       delete views[view.id]
       changed()
     })
+    remove.title = 'ボード上のカードだけを削除'
     header.append(handle, openInSidebar, collapse, remove)
     const body = document.createElement('div')
     body.className = 'chat-body'

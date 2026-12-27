@@ -109,7 +109,7 @@ export function setupContext(board, store, editor, changed, readOnly = false, la
     section.setAttribute('aria-label', 'チャットのコンテキスト')
     const button = document.createElement('button')
     button.type = 'button'
-    button.textContent = 'コンテキストを追加'
+    button.textContent = 'ボードの参照を追加'
     button.addEventListener('click', () => open(chat, save, onChange))
     const list = document.createElement('ul')
     list.className = 'context-list'
@@ -173,8 +173,8 @@ export function setupContext(board, store, editor, changed, readOnly = false, la
       details.append(summary, content)
       const remove = document.createElement('button')
       remove.type = 'button'
-      remove.textContent = '外す'
-      remove.setAttribute('aria-label', `「${entry.label}」の参照を外す`)
+      remove.textContent = '参照を解除'
+      remove.setAttribute('aria-label', `「${entry.label}」の参照を解除`)
       remove.addEventListener('click', async () => {
         const current = viewed
         remove.disabled = true

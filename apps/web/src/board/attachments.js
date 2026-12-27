@@ -112,7 +112,7 @@ export function setupAttachments({ objects, cards, changed, editable, readOnly, 
     if (!readOnly) {
       const remove = document.createElement('button')
       remove.type = 'button'
-      remove.textContent = '外す'
+      remove.textContent = '資料を削除'
       remove.addEventListener('click', () => {
         if (!editable()) return
         delete objects[object.id]

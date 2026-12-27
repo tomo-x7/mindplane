@@ -18,10 +18,10 @@ body {
 .masthead {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
-  min-height: 3.75rem;
-  padding: .65rem clamp(.85rem, 2vw, 1.6rem);
+  flex-wrap: wrap;
+  gap: .45rem .85rem;
+  min-height: 3.35rem;
+  padding: .55rem clamp(.65rem, 2vw, 1.3rem);
   background: #fdfcf9;
   border-bottom: 1px solid #e4e2da;
 }
@@ -30,8 +30,29 @@ body {
 .save-indicator {
   display: flex;
   align-items: center;
-  gap: .7rem;
+  gap: .55rem;
 }
+
+.identity { min-width: 0; margin-inline-end: auto; }
+.identity button {
+  display: inline-flex;
+  align-items: center;
+  gap: .4rem;
+  max-width: min(28vw, 16rem);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  border: 1px solid #d9d9cf;
+  border-radius: .4rem;
+  padding: .36rem .5rem;
+  background: #fff;
+  color: #293d34;
+  font: inherit;
+  font-size: .76rem;
+  cursor: pointer;
+}
+.identity button::after { content: "▾"; color: #526359; }
+.identity button:hover { background: #eff3ec; }
 
 .mark {
   position: relative;
@@ -212,8 +233,7 @@ main {
   align-items: center;
   justify-content: flex-end;
   flex-wrap: wrap;
-  gap: .4rem;
-  margin-left: auto;
+  gap: .3rem;
 }
 
 [hidden] { display: none !important; }
@@ -238,6 +258,72 @@ dialog button {
 .canvas-card button:hover,
 dialog button:hover {
   background: #eff3ec;
+}
+
+#settings-menu { position: relative; }
+#settings-menu summary {
+  display: block;
+  list-style: none;
+  border: 1px solid #d9d9cf;
+  border-radius: .4rem;
+  padding: .35rem .55rem;
+  background: #fff;
+  color: #293d34;
+  font-size: .75rem;
+  cursor: pointer;
+}
+#settings-menu summary::-webkit-details-marker { display: none; }
+#settings-menu summary::after { content: " ▾"; }
+#settings-menu[open] summary, #settings-menu summary:hover { background: #eff3ec; }
+
+.settings-items {
+  position: absolute;
+  inset: calc(100% + .35rem) 0 auto auto;
+  z-index: 44;
+  min-width: 13.5rem;
+  padding: .3rem;
+  border: 1px solid #e2e1d7;
+  border-radius: .55rem;
+  background: #fff;
+  box-shadow: 0 4px 16px #293d3424;
+}
+.settings-items section { display: grid; }
+.settings-items section:not(:has(> :not([hidden]))) { display: none; }
+.settings-items section + section { margin-top: .2rem; padding-top: .2rem; border-top: 1px solid #edede7; }
+.settings-items button, .settings-items a {
+  border: 0;
+  padding: .55rem .6rem;
+  text-align: start;
+  white-space: nowrap;
+}
+
+.ai-board-feedback {
+  position: absolute;
+  z-index: 39;
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  top: .6rem;
+  right: .65rem;
+}
+.ai-board-feedback button {
+  border: 1px solid #cbd8cc;
+  border-radius: .4rem;
+  padding: .35rem .55rem;
+  background: #fff;
+  color: #293d34;
+  font: inherit;
+  font-size: .75rem;
+  cursor: pointer;
+}
+.ai-board-feedback button:hover { background: #eff3ec; }
+.ai-board-feedback button:disabled { opacity: .6; }
+
+@media (max-width: 650px) {
+  .masthead { gap: .35rem .55rem; }
+  .identity { flex: 1 1 auto; }
+  .save-indicator { margin-inline-start: auto; }
+  #guest-status { flex-basis: 100%; }
 }
 
 .canvas-card {
@@ -636,7 +722,7 @@ dialog select {
 .chat-input button:disabled { opacity: .55; cursor: default; }
 .streaming-message { border-inline-start: 2px solid #72a282; }
 
-#ai-board-status { color: #375d45; font-size: .75rem; }
+#ai-board-status { color: #375d45; font-size: .75rem; padding: .22rem .35rem; border-radius: .3rem; background: #fdfcf9; }
 
 .device-list { display: grid; gap: .45rem; padding: 0; list-style: none; }
 .device-list li { display: flex; justify-content: space-between; align-items: center; gap: .5rem; }
@@ -649,7 +735,7 @@ dialog select {
 }
 #owner-device-dialog output { display: block; overflow-wrap: anywhere; margin-top: .65rem; font: .8rem ui-monospace, monospace; }
 
-#guest-status { color: #375d45; font-size: .78rem; }
+#guest-status { color: #375d45; font-size: .73rem; }
 .share-discussion { display: flex; gap: .45rem; align-items: center; }
 .share-discussion input { width: auto; }
 #share-dialog .dialog-header { margin-bottom: .55rem; }

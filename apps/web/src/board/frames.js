@@ -27,7 +27,7 @@ export function setupFrames(objects, cards, changed, readOnly = false) {
     })
     const remove = document.createElement('button')
     remove.type = 'button'
-    remove.textContent = '外す'
+    remove.textContent = 'フレームを削除'
     remove.addEventListener('click', () => {
       cards.remove(frame.id)
       mounted.delete(frame.id)

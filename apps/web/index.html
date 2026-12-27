@@ -11,33 +11,46 @@
       <div class="identity">
         <span class="mark" aria-hidden="true"></span>
         <h1>Mindplane</h1>
+        <button id="manage-boards" type="button" aria-label="ボード一覧" title="ボードを切り替える" hidden>ボード一覧</button>
       </div>
       <div class="actions" hidden>
-        <button id="manage-boards" type="button" aria-label="ボード一覧" hidden>ボード一覧</button>
-        <button id="edit-memory" type="button">共有メモリ</button>
         <button id="share-board" type="button" hidden>共有</button>
-        <button id="join-ai" type="button" hidden>自分の AI で参加</button>
+        <button id="join-ai" type="button" hidden>招待リンクで参加</button>
         <button id="leave-guest" type="button" hidden>退出</button>
-        <button id="manage-web-release" type="button" hidden>Web 更新</button>
-        <button id="manage-native-release" type="button" hidden>アプリ更新</button>
-        <button id="manage-providers" type="button" hidden>AI 設定</button>
-        <button id="owner-devices" type="button" hidden>端末管理</button>
-        <button id="owner-diagnostics" type="button" hidden>運用状況</button>
-        <button id="undo-ai-edit" type="button" hidden>AI 編集を元に戻す</button>
-        <a id="download-board" href="/api/board/archive" download>保存版をダウンロード</a>
+        <details id="settings-menu" hidden>
+          <summary>設定</summary>
+          <div class="settings-items">
+            <section aria-label="ボード">
+              <button id="edit-memory" type="button">ボードの共有メモリ</button>
+              <a id="download-board" href="/api/board/archive" download>ボードをダウンロード</a>
+            </section>
+            <section aria-label="AI">
+              <button id="manage-providers" type="button" hidden>AI プロバイダー</button>
+            </section>
+            <section aria-label="アプリ管理">
+              <button id="owner-devices" type="button" hidden>端末管理</button>
+              <button id="owner-diagnostics" type="button" hidden>運用状況</button>
+              <button id="manage-web-release" type="button" hidden>Web 更新</button>
+              <button id="manage-native-release" type="button" hidden>アプリ更新</button>
+            </section>
+          </div>
+        </details>
       </div>
-      <span id="guest-status" hidden></span>
-      <span id="ai-board-status" role="status" hidden></span>
       <div class="save-indicator">
         <span id="status" role="status" data-state="pending">ボードを読み込み中</span>
         <button id="retry" type="button" hidden>再試行</button>
       </div>
+      <span id="guest-status" hidden></span>
     </header>
     <div class="workspace">
       <main aria-label="ホワイトボード">
         <div id="surface">
           <div id="board" aria-label="描画キャンバス"></div>
           <div id="cards"></div>
+          <div class="ai-board-feedback">
+            <span id="ai-board-status" role="status" hidden></span>
+            <button id="undo-ai-edit" type="button" hidden>AI 編集を元に戻す</button>
+          </div>
           <div id="canvas-tools" role="group" aria-label="キャンバスの追加と表示" hidden>
             <details id="canvas-insert">
               <summary>＋ 追加</summary>

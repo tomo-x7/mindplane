@@ -66,9 +66,12 @@ export function setupChatPanel(cards, context, { available = true, create } = {}
       const row = document.createElement('li')
       const item = chatButton(chat.title, () => {
         history.open = false
-        const focus = document.activeElement === item
         open(chat.id)
-        if (focus) current.querySelector('textarea, button')?.focus()
+        const target = current.querySelector('textarea') ?? current.querySelector('h3')
+        if (target) {
+          if (target.tagName === 'H3') target.tabIndex = -1
+          target.focus()
+        }
       })
       item.className = 'chat-link'
       item.title = chat.title

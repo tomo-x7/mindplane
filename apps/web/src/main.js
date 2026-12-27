@@ -232,9 +232,8 @@ async function openBoard(guest) {
     chatUI.sync()
     if (!guest) {
       const state = document.querySelector('#ai-board-status')
-      state.textContent = remoteKind === 'tool' ?
-        (toolChange?.undo ? 'AI 編集を反映しました' : 'AI 編集を元に戻しました') : 'ボードの更新を反映しました'
-      state.hidden = false
+      state.hidden = remoteKind !== 'tool'
+      state.textContent = toolChange?.undo ? 'AI 編集を反映しました' : 'AI 編集を元に戻しました'
     }
     if (changes === savedChanges) showStatus(viewer ? '閲覧中' : '保存済み', 'saved')
     return true
@@ -445,6 +444,10 @@ async function openBoard(guest) {
   }
   document.querySelector('#zoom-to-content').addEventListener('click', cards.fit)
   canvasTools.hidden = false
+  const settings = document.querySelector('#settings-menu')
+  settings.hidden = Boolean(guest && !guest.shareDiscussion)
+  if (guest) settings.querySelector('summary').textContent = 'ボード'
+  setupDisclosure(settings)
   document.querySelector('.actions').hidden = false
 
   window.addEventListener('beforeunload', (event) => {
