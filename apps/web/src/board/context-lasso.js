@@ -18,6 +18,7 @@ function contains(points, point) {
 
 export function setupContextLasso(editor, store, cards, board) {
   const surface = editor.container.parentElement
+  const workspace = surface.closest('.workspace')
   const overlay = document.createElement('div')
   overlay.className = 'context-lasso'
   overlay.hidden = true
@@ -65,6 +66,7 @@ export function setupContextLasso(editor, store, cards, board) {
     session = pointer = undefined
     points = []
     overlay.hidden = true
+    workspace?.removeAttribute('data-enclosing')
     if (restoreFocus && previous?.button.isConnected) previous.button.focus()
   }
 
@@ -159,6 +161,7 @@ export function setupContextLasso(editor, store, cards, board) {
       session = { chatID, button, finish }
       status.textContent = '質問したい対象をペンで囲んでください。'
       overlay.hidden = false
+      workspace?.setAttribute('data-enclosing', '')
       draw()
       cancel.focus({ preventScroll: true })
     },

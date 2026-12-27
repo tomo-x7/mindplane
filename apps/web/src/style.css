@@ -628,6 +628,8 @@ dialog .primary-button:disabled { opacity: .6; }
 .transcript p { margin: .14rem 0 0; font-size: .84rem; white-space: pre-wrap; overflow-wrap: anywhere; }
 
 .chat-card { width: 305px; z-index: 2; }
+.chat-card > header { flex-wrap: wrap; }
+.chat-card .card-title { flex-basis: 100%; }
 .chat-card .chat-body { display: grid; gap: .45rem; padding: .45rem; }
 .chat-card .transcript { max-height: 125px; min-height: 35px; }
 
@@ -647,6 +649,7 @@ dialog .primary-button:disabled { opacity: .6; }
     width: min(23rem, calc(100% - 3rem));
     box-shadow: -.3rem 0 1rem #253f3521;
   }
+  .workspace[data-enclosing] #chat-panel { visibility: hidden; }
 }
 
 .frame-card {
